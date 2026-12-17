@@ -1,0 +1,19 @@
+// Install phase (runner/src/lang/jvm.ts): resolves every resolvable configuration
+// of every project so that the later `gradle --offline` test runs find all their
+// dependencies in the Gradle user home. A configuration that cannot be resolved
+// is noted and skipped; this script never fails the build.
+allprojects { p ->
+    p.tasks.register("evidenceResolveAll") {
+        doLast {
+            p.configurations.toList().each { c ->
+                if (c.canBeResolved) {
+                    try {
+                        c.incoming.artifactView { lenient(true) }.files.files
+                    } catch (Throwable t) {
+                        println "evidence: could not resolve ${p.path}:${c.name}: ${t.message}"
+                    }
+                }
+            }
+        }
+    }
+}

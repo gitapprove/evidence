@@ -1,0 +1,76 @@
+# GitApprove/evidence: run GitApprove's evidence runner in your own GitHub
+# Actions job, after your own setup (services, databases, seeds, builds), and
+# send the results to GitApprove for the pull request's review. Source:
+# actions/evidence in GitApprove's repository; published as GitApprove/evidence.
+#
+#   on: pull_request
+#   permissions:
+#     contents: read
+#     id-token: write
+#   jobs:
+#     evidence:
+#       runs-on: ubuntu-latest
+#       steps:
+#         - uses: actions/checkout@v5
+#         - run: docker compose up -d && npm ci && npm run db:seed
+#         - uses: GitApprove/evidence@v1
+#
+# Authentication is the job's GitHub Actions OIDC token (no API key). The
+# organization must turn on "Accept evidence from GitHub Actions" in GitApprove
+# (Team → Evidence). Never use this action in a pull_request_target workflow:
+# it refuses to run there.
+name: GitApprove evidence
+description: Run GitApprove's capture scripts for the pull request in this job (your own tests are read as reference, never run) and send screenshots, request/response captures and timings to the GitApprove review.
+author: GitApprove
+branding:
+  icon: check-square
+  color: green
+inputs:
+  url:
+    description: The GitApprove URL.
+    required: false
+    default: https://gitapprove.com
+  audience:
+    description: The OIDC token audience. Defaults to the GitApprove URL; change it only if GitApprove tells you to.
+    required: false
+    default: ""
+  working-directory:
+    description: The directory (relative to the workspace) that holds the project whose tests run, for monorepos.
+    required: false
+    default: "."
+  timeout-minutes:
+    description: The most time the tests of one revision (head, then base) may take. GitApprove's plan may set less.
+    required: false
+    default: "30"
+  base-setup:
+    description: 'How to prepare the base revision, which is checked out in a separate worktree: "auto" (default) runs the install command detected from lockfiles (npm ci, pnpm install, pip install -r requirements.txt, go mod download, ...), "none" runs nothing, anything else is a shell command run in the base worktree.'
+    required: false
+    default: auto
+  base-setup-timeout-minutes:
+    description: The most time the base setup may take.
+    required: false
+    default: "10"
+  secret-env:
+    description: Names of environment variables whose values are taken out of everything uploaded (space, comma or newline separated). Names containing TOKEN, SECRET, PASSWORD, KEY (as a word, as in SIGNING_KEY), CREDENTIAL, PRIVATE or AUTH are always treated this way.
+    required: false
+    default: ""
+  authored-tests:
+    description: 'Run the capture scripts GitApprove writes for the pull request in this job (default "true"). Evidence never runs your own tests: its agent reads them as reference and writes its own scripts that drive the changed pages and endpoints to take screenshots, record exchanges and measure timing. They run with this job''s network and environment, minus GitHub''s credentials, this action''s inputs, reserved names and any variable whose name looks secret (while one is in the checkout, every script of the step runs without those). Their content checks are not a security boundary in CI. "false": GitApprove writes nothing for this workflow, so the run is skipped.'
+    required: false
+    default: "true"
+  fail-on-error:
+    description: Fail the step when GitApprove cannot be reached or refuses the upload. "false" (default) only warns, so GitApprove being down never fails your job.
+    required: false
+    default: "false"
+outputs:
+  run-id:
+    description: The GitApprove evidence run id.
+  status:
+    description: "The run's status: ready, partial, failed, skipped, or error when the action could not finish."
+  review-url:
+    description: The pull request's review in GitApprove.
+  summary:
+    description: A one-line summary of the run.
+runs:
+  using: node24
+  main: dist/index.js

@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    The evidence runner's .NET startup hook (runner/src/lang/dotnet.ts copies this
+    directory under HOME/.evidence-dotnet and builds it once per instance, offline:
+    there are no package references). The runner rewrites the framework below to net<major>.0
+    for the major of the SDK it builds with, whose targeting pack ships inside the SDK
+    (a -p:TargetFramework global property is dropped by the implicit restore).
+  -->
+  <PropertyGroup>
+    <TargetFramework Condition="'$(TargetFramework)' == ''">net8.0</TargetFramework>
+    <OutputType>Library</OutputType>
+    <AssemblyName>EvidenceStartupHook</AssemblyName>
+    <RootNamespace>EvidenceStartupHook</RootNamespace>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <UseAppHost>false</UseAppHost>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <NuGetAudit>false</NuGetAudit>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <EnableNETAnalyzers>false</EnableNETAnalyzers>
+    <UseSharedCompilation>false</UseSharedCompilation>
+    <DebugType>none</DebugType>
+  </PropertyGroup>
+</Project>
