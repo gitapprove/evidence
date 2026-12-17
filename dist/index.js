@@ -59,10 +59,10 @@ var BLOCKED_MAX = 200;
 // actions/evidence/src/main.ts
 var import_node_child_process3 = require("node:child_process");
 var import_node_crypto3 = require("node:crypto");
-var import_node_fs14 = require("node:fs");
+var import_node_fs15 = require("node:fs");
 var import_promises16 = require("node:fs/promises");
-var import_node_os3 = require("node:os");
-var import_node_path18 = require("node:path");
+var import_node_os4 = require("node:os");
+var import_node_path19 = require("node:path");
 var import_node_url3 = require("node:url");
 
 // node_modules/zod/v4/classic/external.js
@@ -2075,8 +2075,8 @@ function emoji() {
 }
 var ipv4 = /^(?:(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])\.){3}(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])$/;
 var ipv6 = /^(([0-9a-fA-F]{1,4}:){7}[0-9a-fA-F]{1,4}|([0-9a-fA-F]{1,4}:){1,7}:|([0-9a-fA-F]{1,4}:){1,6}:[0-9a-fA-F]{1,4}|([0-9a-fA-F]{1,4}:){1,5}(:[0-9a-fA-F]{1,4}){1,2}|([0-9a-fA-F]{1,4}:){1,4}(:[0-9a-fA-F]{1,4}){1,3}|([0-9a-fA-F]{1,4}:){1,3}(:[0-9a-fA-F]{1,4}){1,4}|([0-9a-fA-F]{1,4}:){1,2}(:[0-9a-fA-F]{1,4}){1,5}|[0-9a-fA-F]{1,4}:((:[0-9a-fA-F]{1,4}){1,6})|:((:[0-9a-fA-F]{1,4}){1,7}|:))$/;
-var mac = (delimiter2) => {
-  const escapedDelim = escapeRegex(delimiter2 ?? ":");
+var mac = (delimiter5) => {
+  const escapedDelim = escapeRegex(delimiter5 ?? ":");
   return new RegExp(`^(?:[0-9A-F]{2}${escapedDelim}){5}[0-9A-F]{2}$|^(?:[0-9a-f]{2}${escapedDelim}){5}[0-9a-f]{2}$`);
 };
 var cidrv4 = /^((25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])\.){3}(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])\/([0-9]|[1-2][0-9]|3[0-2])$/;
@@ -20737,9 +20737,9 @@ function redactDeep(value, needles) {
 
 // runner/src/collect.ts
 var import_node_crypto = require("node:crypto");
-var import_node_fs9 = require("node:fs");
+var import_node_fs10 = require("node:fs");
 var import_promises12 = require("node:fs/promises");
-var import_node_path11 = require("node:path");
+var import_node_path12 = require("node:path");
 
 // lib/sandbox/cloudflare-rates.ts
 var CF_CUSTOM_INSTANCE_LIMITS = {
@@ -21916,14 +21916,51 @@ async function collectFeedback(args) {
 }
 
 // runner/src/lang/dotnet.ts
-var import_node_fs4 = require("node:fs");
+var import_node_fs5 = require("node:fs");
 var import_promises7 = require("node:fs/promises");
-var import_node_path6 = require("node:path");
+var import_node_path7 = require("node:path");
 var import_node_url = require("node:url");
+
+// runner/src/hook-path.ts
+var import_node_fs3 = require("node:fs");
+var import_node_os = require("node:os");
+var import_node_path4 = require("node:path");
+var aliases = /* @__PURE__ */ new Map();
+function carriablePath(target, bad) {
+  if (!bad.test(target)) return target;
+  const key = `${bad.source}\0${target}`;
+  const known = aliases.get(key);
+  if (known) return known;
+  const bases = [(0, import_node_os.tmpdir)(), ...process.platform === "win32" ? [] : ["/tmp"]];
+  for (const base2 of bases) {
+    if (bad.test(base2)) continue;
+    try {
+      const dir = (0, import_node_fs3.mkdtempSync)((0, import_node_path4.join)(base2, "gitapprove-hooks-"));
+      (0, import_node_fs3.chmodSync)(dir, 493);
+      const isDir = (0, import_node_fs3.statSync)(target).isDirectory();
+      const alias = (0, import_node_path4.join)(dir, isDir ? "hooks" : `hook${(0, import_node_path4.extname)((0, import_node_path4.basename)(target))}`);
+      if (bad.test(alias)) continue;
+      try {
+        (0, import_node_fs3.symlinkSync)(target, alias, isDir && process.platform === "win32" ? "junction" : void 0);
+      } catch {
+        if (isDir) (0, import_node_fs3.cpSync)(target, alias, { recursive: true });
+        else (0, import_node_fs3.copyFileSync)(target, alias);
+      }
+      aliases.set(key, alias);
+      return alias;
+    } catch {
+    }
+  }
+  return null;
+}
+var PATH_LIST_BAD = process.platform === "win32" ? /[;\r\n]/ : /[:\r\n]/;
+function nodeOptionsArg(path) {
+  return `"${path.replace(/[\\"]/g, (c) => `\\${c}`)}"`;
+}
 
 // runner/src/lang/install-status.ts
 var import_promises6 = require("node:fs/promises");
-var import_node_path4 = require("node:path");
+var import_node_path5 = require("node:path");
 var DIR = ".evidence-install";
 var q = (s) => `'${s.replace(/'/g, "'\\''")}'`;
 function bestEffort(tag, command) {
@@ -21933,7 +21970,7 @@ function bestEffort(tag, command) {
 }
 async function installFailure(homeDir, tag) {
   try {
-    const text = await (0, import_promises6.readFile)((0, import_node_path4.join)(homeDir, DIR, `${tag}.failed`), "utf8");
+    const text = await (0, import_promises6.readFile)((0, import_node_path5.join)(homeDir, DIR, `${tag}.failed`), "utf8");
     const detail = text.replace(/\u001b\[[0-9;]*m/g, "").split(/\r?\n/).map((l) => l.trim()).filter(Boolean).slice(-4).join(" / ").slice(0, 300);
     return `the ${tag} dependencies could not be installed${detail ? `: ${detail}` : ""}`;
   } catch {
@@ -21942,10 +21979,10 @@ async function installFailure(homeDir, tag) {
 }
 
 // runner/src/lang/recording-proxy.ts
-var import_node_fs3 = require("node:fs");
+var import_node_fs4 = require("node:fs");
 var import_node_http = __toESM(require("node:http"));
 var import_node_net = __toESM(require("node:net"));
-var import_node_path5 = require("node:path");
+var import_node_path6 = require("node:path");
 var import_node_perf_hooks = require("node:perf_hooks");
 var LIMIT = 64 * 1024;
 var MAX_RECORDS = 2e4;
@@ -22017,12 +22054,12 @@ async function startRecordingProxy(opts) {
   const failuresFile = opts.perfRun ? `perf-failures-${opts.perfRun}.ndjson` : "failures.ndjson";
   const append = (file2, rec) => {
     try {
-      (0, import_node_fs3.mkdirSync)(opts.raw, { recursive: true });
-      (0, import_node_fs3.appendFileSync)((0, import_node_path5.join)(opts.raw, file2), JSON.stringify(rec) + "\n");
+      (0, import_node_fs4.mkdirSync)(opts.raw, { recursive: true });
+      (0, import_node_fs4.appendFileSync)((0, import_node_path6.join)(opts.raw, file2), JSON.stringify(rec) + "\n");
     } catch (e) {
       try {
-        (0, import_node_fs3.appendFileSync)(
-          (0, import_node_path5.join)(opts.raw, failuresFile),
+        (0, import_node_fs4.appendFileSync)(
+          (0, import_node_path6.join)(opts.raw, failuresFile),
           JSON.stringify({
             where: "recording-proxy",
             reason: String(e.message).slice(0, 400)
@@ -22769,8 +22806,8 @@ function testClassesOfFile(file2, source) {
 function testTitlesOf(file2, source) {
   return scanTests(scrub(source, isFs(file2), false), isFs(file2)).titles;
 }
-var HOOKS = (0, import_node_path6.join)((0, import_node_path6.dirname)((0, import_node_url.fileURLToPath)(__gitapprove_import_meta_url)), "..", "..", "hooks", "dotnet");
-var HOOK_SOURCE_DIR = (0, import_node_path6.join)(HOOKS, "EvidenceStartupHook");
+var HOOKS = (0, import_node_path7.join)((0, import_node_path7.dirname)((0, import_node_url.fileURLToPath)(__gitapprove_import_meta_url)), "..", "..", "hooks", "dotnet");
+var HOOK_SOURCE_DIR = (0, import_node_path7.join)(HOOKS, "EvidenceStartupHook");
 var HOOK_FILES = ["EvidenceStartupHook.csproj", "StartupHook.cs"];
 var q2 = (s) => `'${s.replace(/'/g, `'\\''`)}'`;
 var DOTNET_SCRIPTS_REASON = "dotnet restore evaluates MSBuild files, which can run commands; allow dependency scripts in the evidence config to run .NET tests";
@@ -22782,7 +22819,7 @@ function findBuildFiles(repoDir) {
   function visit2(rel, depth) {
     let entries;
     try {
-      entries = (0, import_node_fs4.readdirSync)((0, import_node_path6.join)(repoDir, rel), { withFileTypes: true });
+      entries = (0, import_node_fs5.readdirSync)((0, import_node_path7.join)(repoDir, rel), { withFileTypes: true });
     } catch {
       return;
     }
@@ -22801,24 +22838,24 @@ function findBuildFiles(repoDir) {
 }
 function restoreTargets(repoDir) {
   const { solutions, projects } = findBuildFiles(repoDir);
-  const dirs = solutions.map((s) => import_node_path6.posix.dirname(s));
+  const dirs = solutions.map((s) => import_node_path7.posix.dirname(s));
   const topSolutions = solutions.filter((s) => {
-    const d = import_node_path6.posix.dirname(s);
+    const d = import_node_path7.posix.dirname(s);
     return !dirs.some((o) => o !== d && (o === "." || d.startsWith(`${o}/`)));
   });
-  const solDirs = topSolutions.map((s) => import_node_path6.posix.dirname(s));
+  const solDirs = topSolutions.map((s) => import_node_path7.posix.dirname(s));
   const loose = projects.filter((p) => {
-    const d = import_node_path6.posix.dirname(p);
+    const d = import_node_path7.posix.dirname(p);
     return !solDirs.some((s) => s === "." || d === s || d.startsWith(`${s}/`));
   });
   return [...topSolutions, ...loose].slice(0, 8);
 }
 function lockedFor(repoDir, target) {
   const covered = PROJECT_FILE.test(target) ? [target] : findBuildFiles(repoDir).projects.filter((p) => {
-    const d = import_node_path6.posix.dirname(target);
+    const d = import_node_path7.posix.dirname(target);
     return d === "." || p.startsWith(`${d}/`);
   });
-  return covered.length > 0 && covered.every((p) => (0, import_node_fs4.existsSync)((0, import_node_path6.join)(repoDir, import_node_path6.posix.dirname(p), "packages.lock.json")));
+  return covered.length > 0 && covered.every((p) => (0, import_node_fs5.existsSync)((0, import_node_path7.join)(repoDir, import_node_path7.posix.dirname(p), "packages.lock.json")));
 }
 var TOOL_ENV = [
   "DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1",
@@ -22829,9 +22866,9 @@ var TOOL_ENV = [
   "MSBUILDDISABLENODEREUSE=1"
 ];
 function restoreCommand(repoDir, target) {
-  const dir = import_node_path6.posix.dirname(target);
+  const dir = import_node_path7.posix.dirname(target);
   const locked = lockedFor(repoDir, target) ? " --locked-mode" : "";
-  return `(cd ${q2(dir)} && dotnet restore ${q2(import_node_path6.posix.basename(target))} --nologo --verbosity minimal -p:NuGetAudit=false${locked})`;
+  return `(cd ${q2(dir)} && dotnet restore ${q2(import_node_path7.posix.basename(target))} --nologo --verbosity minimal -p:NuGetAudit=false${locked})`;
 }
 var dotnetInstall = {
   async detect(repoDir, scripts) {
@@ -22845,8 +22882,8 @@ var dotnetInstall = {
 function findOnPath(name, pathVar) {
   for (const d of (pathVar ?? "").split(":")) {
     if (!d) continue;
-    const p = (0, import_node_path6.join)(d, name);
-    if ((0, import_node_fs4.existsSync)(p)) return p;
+    const p = (0, import_node_path7.join)(d, name);
+    if ((0, import_node_fs5.existsSync)(p)) return p;
   }
   return null;
 }
@@ -22854,15 +22891,15 @@ function findDotnet(env) {
   const onPath2 = findOnPath("dotnet", env.PATH);
   if (onPath2) return onPath2;
   const root = env.DOTNET_ROOT;
-  return root && (0, import_node_fs4.existsSync)((0, import_node_path6.join)(root, "dotnet")) ? (0, import_node_path6.join)(root, "dotnet") : null;
+  return root && (0, import_node_fs5.existsSync)((0, import_node_path7.join)(root, "dotnet")) ? (0, import_node_path7.join)(root, "dotnet") : null;
 }
 function projectFor(repoDir, file2) {
-  const parts = import_node_path6.posix.dirname(file2).split("/").filter((p) => p && p !== ".");
+  const parts = import_node_path7.posix.dirname(file2).split("/").filter((p) => p && p !== ".");
   for (let n = parts.length; n >= 0; n--) {
     const dir = parts.slice(0, n).join("/");
     let names;
     try {
-      names = (0, import_node_fs4.readdirSync)((0, import_node_path6.join)(repoDir, dir));
+      names = (0, import_node_fs5.readdirSync)((0, import_node_path7.join)(repoDir, dir));
     } catch {
       continue;
     }
@@ -22973,7 +23010,7 @@ function mtpAppArgs(a) {
     return [
       ...xunitClasses.flatMap((c) => ["-class", c]),
       "-trx",
-      (0, import_node_path6.join)(a.resultsDir, a.reportName)
+      (0, import_node_path7.join)(a.resultsDir, a.reportName)
     ];
   const report = ["--results-directory", a.resultsDir];
   if (a.framework === "xunit")
@@ -23067,7 +23104,7 @@ function vstestArgs(a) {
 var hookDebug = () => process.env.EVIDENCE_DOTNET_HOOK_DEBUG === "1";
 function runEnv(o) {
   const env = {
-    NUGET_PACKAGES: (0, import_node_path6.join)(o.home, ".nuget", "packages"),
+    NUGET_PACKAGES: (0, import_node_path7.join)(o.home, ".nuget", "packages"),
     DOTNET_CLI_HOME: o.home,
     DOTNET_SKIP_FIRST_TIME_EXPERIENCE: "1",
     DOTNET_CLI_TELEMETRY_OPTOUT: "1",
@@ -23119,12 +23156,12 @@ function runSettingsXml(env, existing) {
   return { xml, merged: true };
 }
 function repoRunSettings(repoDir, project, projText) {
-  const projDir = (0, import_node_path6.join)(repoDir, (0, import_node_path6.dirname)(project));
+  const projDir = (0, import_node_path7.join)(repoDir, (0, import_node_path7.dirname)(project));
   const candidates = [];
   const set2 = /<RunSettingsFilePath>([^<]*)</.exec(projText)?.[1]?.trim();
   if (set2)
     candidates.push(
-      (0, import_node_path6.join)(
+      (0, import_node_path7.join)(
         projDir,
         set2.replace(
           /\$\((?:MSBuildProjectDirectory|MSBuildProjectDir|MSBuildThisFileDirectory)\)[\\/]?/g,
@@ -23133,21 +23170,21 @@ function repoRunSettings(repoDir, project, projText) {
       )
     );
   for (const dir of [projDir, repoDir]) {
-    candidates.push((0, import_node_path6.join)(dir, ".runsettings"));
+    candidates.push((0, import_node_path7.join)(dir, ".runsettings"));
     try {
-      const only = (0, import_node_fs4.readdirSync)(dir).filter((n) => n.endsWith(".runsettings"));
-      if (only.length === 1) candidates.push((0, import_node_path6.join)(dir, only[0]));
+      const only = (0, import_node_fs5.readdirSync)(dir).filter((n) => n.endsWith(".runsettings"));
+      if (only.length === 1) candidates.push((0, import_node_path7.join)(dir, only[0]));
     } catch {
     }
   }
-  return candidates.find((c) => (0, import_node_fs4.existsSync)(c)) ?? null;
+  return candidates.find((c) => (0, import_node_fs5.existsSync)(c)) ?? null;
 }
 function startupHooksOff(text) {
   return /<StartupHookSupport>\s*false\s*</i.test(text);
 }
 var MAX_PROPS_FILE = 1e6;
 async function propsAbove(repoDir, project) {
-  const parts = import_node_path6.posix.dirname(project).split("/").filter((p) => p && p !== ".");
+  const parts = import_node_path7.posix.dirname(project).split("/").filter((p) => p && p !== ".");
   const texts = [];
   for (let n = parts.length; n >= 0; n--)
     for (const name of [
@@ -23155,7 +23192,7 @@ async function propsAbove(repoDir, project) {
       "Directory.Build.targets",
       "Directory.Packages.props"
     ]) {
-      const text = await (0, import_promises7.readFile)((0, import_node_path6.join)(repoDir, ...parts.slice(0, n), name), "utf8").catch(
+      const text = await (0, import_promises7.readFile)((0, import_node_path7.join)(repoDir, ...parts.slice(0, n), name), "utf8").catch(
         () => ""
       );
       if (text) texts.push(text.slice(0, MAX_PROPS_FILE));
@@ -23347,9 +23384,9 @@ function sdkMajorOf(ctx, dotnet) {
   let p = sdkMajors.get(dotnet);
   if (!p) {
     p = (async () => {
-      const dir = (0, import_node_path6.join)(ctx.homeDir, ".evidence-dotnet");
+      const dir = (0, import_node_path7.join)(ctx.homeDir, ".evidence-dotnet");
       await (0, import_promises7.mkdir)(dir, { recursive: true });
-      const log2 = (0, import_node_path6.join)(dir, `sdk-version-${sdkMajors.size}.log`);
+      const log2 = (0, import_node_path7.join)(dir, `sdk-version-${sdkMajors.size}.log`);
       await ctx.exec(
         dotnet,
         ["--version"],
@@ -23369,8 +23406,8 @@ function sdkMajorOf(ctx, dotnet) {
 }
 var hooks = /* @__PURE__ */ new Map();
 function ensureHook(ctx, where, dotnet) {
-  const dir = (0, import_node_path6.join)(ctx.homeDir, ".evidence-dotnet");
-  const dll = (0, import_node_path6.join)(dir, "hook", "EvidenceStartupHook.dll");
+  const dir = (0, import_node_path7.join)(ctx.homeDir, ".evidence-dotnet");
+  const dll = (0, import_node_path7.join)(dir, "hook", "EvidenceStartupHook.dll");
   let p = hooks.get(dll);
   if (!p) {
     p = buildHook(ctx, where, dotnet, dir, dll);
@@ -23379,29 +23416,25 @@ function ensureHook(ctx, where, dotnet) {
   return p;
 }
 async function buildHook(ctx, where, dotnet, dir, dll) {
-  if (/[:\r\n]/.test(dll)) {
-    await ctx.note(where, "HTTP capture is off: the home directory path contains a ':'");
-    return null;
-  }
-  if ((0, import_node_fs4.existsSync)(dll)) return dll;
-  const src = (0, import_node_path6.join)(dir, "src");
-  const out = (0, import_node_path6.join)(dir, `hook-${process.pid}`);
+  if ((0, import_node_fs5.existsSync)(dll)) return carriableHook(ctx, where, dll);
+  const src = (0, import_node_path7.join)(dir, "src");
+  const out = (0, import_node_path7.join)(dir, `hook-${process.pid}`);
   await (0, import_promises7.mkdir)(src, { recursive: true });
-  for (const f of HOOK_FILES) await (0, import_promises7.copyFile)((0, import_node_path6.join)(HOOK_SOURCE_DIR, f), (0, import_node_path6.join)(src, f));
+  for (const f of HOOK_FILES) await (0, import_promises7.copyFile)((0, import_node_path7.join)(HOOK_SOURCE_DIR, f), (0, import_node_path7.join)(src, f));
   const major = await sdkMajorOf(ctx, dotnet);
   if (major) {
-    const proj = (0, import_node_path6.join)(src, "EvidenceStartupHook.csproj");
+    const proj = (0, import_node_path7.join)(src, "EvidenceStartupHook.csproj");
     const text = await (0, import_promises7.readFile)(proj, "utf8");
     await (0, import_promises7.writeFile)(proj, text.replace(/>net\d+\.0</, `>net${major}.0<`));
   }
   await (0, import_promises7.mkdir)(ctx.raw, { recursive: true });
-  const log2 = (0, import_node_path6.join)(ctx.raw, "dotnet-hook-build.log");
+  const log2 = (0, import_node_path7.join)(ctx.raw, "dotnet-hook-build.log");
   const env = ctx.env(runEnv({ home: ctx.homeDir, hook: null, proxyPort: null, file: "", run: 0 }));
   const r = await ctx.exec(
     dotnet,
     [
       "build",
-      (0, import_node_path6.join)(src, "EvidenceStartupHook.csproj"),
+      (0, import_node_path7.join)(src, "EvidenceStartupHook.csproj"),
       "-c",
       "Release",
       "-o",
@@ -23418,7 +23451,7 @@ async function buildHook(ctx, where, dotnet, dir, dll) {
     ctx.signal,
     log2
   );
-  if (r.code !== 0 || !(0, import_node_fs4.existsSync)((0, import_node_path6.join)(out, "EvidenceStartupHook.dll"))) {
+  if (r.code !== 0 || !(0, import_node_fs5.existsSync)((0, import_node_path7.join)(out, "EvidenceStartupHook.dll"))) {
     const tail2 = failureTail(await (0, import_promises7.readFile)(log2, "utf8").catch(() => ""));
     await ctx.note(
       where,
@@ -23427,11 +23460,20 @@ async function buildHook(ctx, where, dotnet, dir, dll) {
     return null;
   }
   try {
-    await (0, import_promises7.rename)(out, (0, import_node_path6.join)(dir, "hook"));
+    await (0, import_promises7.rename)(out, (0, import_node_path7.join)(dir, "hook"));
   } catch {
   }
   await (0, import_promises7.rm)(out, { recursive: true, force: true });
-  return (0, import_node_fs4.existsSync)(dll) ? dll : null;
+  return (0, import_node_fs5.existsSync)(dll) ? carriableHook(ctx, where, dll) : null;
+}
+async function carriableHook(ctx, where, dll) {
+  const dir = carriablePath((0, import_node_path7.dirname)(dll), PATH_LIST_BAD);
+  if (!dir)
+    await ctx.note(
+      where,
+      `HTTP capture is off: the home directory path holds a '${import_node_path7.delimiter}', which DOTNET_STARTUP_HOOKS cannot carry, and no link to the capture hook could be made in the temporary directory`
+    );
+  return dir ? (0, import_node_path7.join)(dir, (0, import_node_path7.basename)(dll)) : null;
 }
 var built = /* @__PURE__ */ new Set();
 var restored = /* @__PURE__ */ new Set();
@@ -23443,7 +23485,7 @@ async function runDotnetFile(ctx, file2, n, run3) {
   const none = { code: null, timedOut: false };
   let source;
   try {
-    source = await (0, import_promises7.readFile)((0, import_node_path6.join)(ctx.repoDir, file2), "utf8");
+    source = await (0, import_promises7.readFile)((0, import_node_path7.join)(ctx.repoDir, file2), "utf8");
   } catch {
     await ctx.note(file2, "test file is unreadable");
     return none;
@@ -23454,7 +23496,7 @@ async function runDotnetFile(ctx, file2, n, run3) {
     if (run3 === 0) {
       await (0, import_promises7.mkdir)(ctx.raw, { recursive: true });
       await (0, import_promises7.writeFile)(
-        (0, import_node_path6.join)(ctx.raw, `junit-dotnet-${n}.xml`),
+        (0, import_node_path7.join)(ctx.raw, `junit-dotnet-${n}.xml`),
         unrunnableReport(classes, testTitlesOf(file2, source), reason)
       );
     }
@@ -23464,28 +23506,28 @@ async function runDotnetFile(ctx, file2, n, run3) {
   if (!dotnet) return fail("dotnet is not installed");
   const project = projectFor(ctx.repoDir, file2);
   if (!project) return fail("no .csproj or .fsproj found above this test file");
-  const projText = await (0, import_promises7.readFile)((0, import_node_path6.join)(ctx.repoDir, project), "utf8").catch(() => "");
-  const globalJson = await (0, import_promises7.readFile)((0, import_node_path6.join)(ctx.repoDir, "global.json"), "utf8").catch(() => null);
+  const projText = await (0, import_promises7.readFile)((0, import_node_path7.join)(ctx.repoDir, project), "utf8").catch(() => "");
+  const globalJson = await (0, import_promises7.readFile)((0, import_node_path7.join)(ctx.repoDir, "global.json"), "utf8").catch(() => null);
   const props = await propsAbove(ctx.repoDir, project);
   const mtp = usesTestingPlatform(projText, globalJson, props);
   const filter = testFilter(classes);
   if (!filter) return fail("no test class found in this file");
   const major = await sdkMajorOf(ctx, dotnet);
   const hook = await ensureHook(ctx, file2, dotnet);
-  const projAbs = (0, import_node_path6.join)(ctx.repoDir, project);
+  const projAbs = (0, import_node_path7.join)(ctx.repoDir, project);
   const base2 = runEnv({ home: ctx.homeDir, hook: null, proxyPort: null, file: file2, run: run3 });
   await (0, import_promises7.mkdir)(ctx.raw, { recursive: true });
   const key = `${ctx.artifactDir}|${project}`;
-  const assetsFile = (0, import_node_path6.join)((0, import_node_path6.dirname)(projAbs), "obj", "project.assets.json");
-  if (!(0, import_node_fs4.existsSync)(assetsFile) && !restored.has(key)) {
+  const assetsFile = (0, import_node_path7.join)((0, import_node_path7.dirname)(projAbs), "obj", "project.assets.json");
+  if (!(0, import_node_fs5.existsSync)(assetsFile) && !restored.has(key)) {
     restored.add(key);
-    const pkgs = (0, import_node_path6.join)(ctx.homeDir, ".nuget", "packages");
+    const pkgs = (0, import_node_path7.join)(ctx.homeDir, ".nuget", "packages");
     await ctx.exec(
       dotnet,
       [
         "restore",
         projAbs,
-        ...(0, import_node_fs4.existsSync)(pkgs) ? ["--source", pkgs] : [],
+        ...(0, import_node_fs5.existsSync)(pkgs) ? ["--source", pkgs] : [],
         "--ignore-failed-sources",
         "--nologo",
         "--verbosity",
@@ -23496,14 +23538,14 @@ async function runDotnetFile(ctx, file2, n, run3) {
       ctx.env(base2),
       Math.max(1, ctx.left()),
       ctx.signal,
-      (0, import_node_path6.join)(ctx.raw, `dotnet-restore-${n}.log`)
+      (0, import_node_path7.join)(ctx.raw, `dotnet-restore-${n}.log`)
     );
   }
-  const trxDir = (0, import_node_path6.join)(ctx.homeDir, ".evidence-dotnet", "trx", `${run3}-${n}`);
+  const trxDir = (0, import_node_path7.join)(ctx.homeDir, ".evidence-dotnet", "trx", `${run3}-${n}`);
   await (0, import_promises7.rm)(trxDir, { recursive: true, force: true });
   const trxName = `results-${run3}-${n}.trx`;
   const framework = pickFramework(projText, major);
-  const log2 = (0, import_node_path6.join)(ctx.raw, run3 > 0 ? `perf-dotnet-run-${run3}-${n}.log` : `dotnet-run-${n}.log`);
+  const log2 = (0, import_node_path7.join)(ctx.raw, run3 > 0 ? `perf-dotnet-run-${run3}-${n}.log` : `dotnet-run-${n}.log`);
   let args;
   let mtpInfo = null;
   if (mtp) {
@@ -23520,7 +23562,7 @@ async function runDotnetFile(ctx, file2, n, run3) {
     });
     if (!app) return fail("no test class found in this file");
     if (run3 === 0 || !built.has(key)) {
-      const buildLog = (0, import_node_path6.join)(
+      const buildLog = (0, import_node_path7.join)(
         ctx.raw,
         run3 > 0 ? `perf-dotnet-build-${run3}-${n}.log` : `dotnet-build-${n}.log`
       );
@@ -23537,7 +23579,7 @@ async function runDotnetFile(ctx, file2, n, run3) {
         if (run3 === 0) {
           const tail2 = failureTail(await (0, import_promises7.readFile)(buildLog, "utf8").catch(() => ""));
           await fail(
-            `dotnet build failed (exit ${b.code}${b.timedOut ? ", timed out" : ""}; see raw/${import_node_path6.posix.basename(buildLog)}): ${tail2}`
+            `dotnet build failed (exit ${b.code}${b.timedOut ? ", timed out" : ""}; see raw/${import_node_path7.posix.basename(buildLog)}): ${tail2}`
           );
         }
         return b;
@@ -23584,14 +23626,14 @@ ${props}`) : false;
       const repoFile = repoRunSettings(ctx.repoDir, project, projText);
       const existing = repoFile ? await (0, import_promises7.readFile)(repoFile, "utf8").catch(() => null) : null;
       const doc = runSettingsXml(own2, existing);
-      const dir = (0, import_node_path6.join)(ctx.homeDir, ".evidence-dotnet", "settings");
+      const dir = (0, import_node_path7.join)(ctx.homeDir, ".evidence-dotnet", "settings");
       await (0, import_promises7.mkdir)(dir, { recursive: true });
-      settings = (0, import_node_path6.join)(dir, `run-${run3}-${n}.runsettings`);
+      settings = (0, import_node_path7.join)(dir, `run-${run3}-${n}.runsettings`);
       await (0, import_promises7.writeFile)(settings, doc.xml);
       if (repoFile && !doc.merged && run3 === 0)
         await ctx.note(
           file2,
-          `the repository's ${import_node_path6.posix.basename(repoFile)} is not used: its structure could not be merged with the capture settings`
+          `the repository's ${import_node_path7.posix.basename(repoFile)} is not used: its structure could not be merged with the capture settings`
         );
       settingsNote = `runsettings: ${settings} (${repoFile ? doc.merged ? "merged into " + repoFile : "replaces " + repoFile : "no repository runsettings"})
 ${doc.xml}`;
@@ -23599,7 +23641,7 @@ ${doc.xml}`;
     const runArgs = settings ? [...args, "--settings", settings] : args;
     if (hookDebug())
       await (0, import_promises7.writeFile)(
-        (0, import_node_path6.join)(ctx.raw, `dotnet-env-${run3}-${n}.log`),
+        (0, import_node_path7.join)(ctx.raw, `dotnet-env-${run3}-${n}.log`),
         `env keys passed to dotnet ${mtp ? "run" : "test"}: ${Object.keys(env).sort().join(" ")}
 hook: ${hook ?? "(none)"}
 args: ${runArgs.join(" ")}
@@ -23614,18 +23656,18 @@ ${settingsNote}`
       ctx.signal,
       log2
     );
-    const trx = await (0, import_promises7.readFile)((0, import_node_path6.join)(trxDir, trxName), "utf8").catch(() => null);
+    const trx = await (0, import_promises7.readFile)((0, import_node_path7.join)(trxDir, trxName), "utf8").catch(() => null);
     if (trx !== null) built.add(key);
     if (run3 === 0) {
       const converted = trx === null ? null : trxToJunit(trx, classes[0] ?? "dotnet");
       if (converted && converted.count > 0) {
-        await (0, import_promises7.writeFile)((0, import_node_path6.join)(ctx.raw, `junit-dotnet-${n}.xml`), converted.xml);
+        await (0, import_promises7.writeFile)((0, import_node_path7.join)(ctx.raw, `junit-dotnet-${n}.xml`), converted.xml);
       } else {
         const tail2 = failureTail(await (0, import_promises7.readFile)(log2, "utf8").catch(() => ""));
         const what = mtpInfo ? `the ${MTP_NAMES[mtpInfo.framework]} test application (Microsoft.Testing.Platform${mtpInfo.xunitNative ? ", xUnit's own command line" : ""})` : "dotnet test";
         const exit = mtpInfo ? mtpExit(r.code) : `exit ${r.code}`;
         await fail(
-          converted ? `${what} ran no tests matching ${classes.join(", ")} (${exit}): ${tail2}` : `${what}: no results (${exit}${r.timedOut ? ", timed out" : ""}; see raw/${import_node_path6.posix.basename(log2)}): ${tail2}`
+          converted ? `${what} ran no tests matching ${classes.join(", ")} (${exit}): ${tail2}` : `${what}: no results (${exit}${r.timedOut ? ", timed out" : ""}; see raw/${import_node_path7.posix.basename(log2)}): ${tail2}`
         );
       }
     }
@@ -23652,9 +23694,9 @@ var dotnetRunners = [
 ];
 
 // runner/src/lang/go.ts
-var import_node_fs5 = require("node:fs");
+var import_node_fs6 = require("node:fs");
 var import_promises8 = require("node:fs/promises");
-var import_node_path7 = require("node:path");
+var import_node_path8 = require("node:path");
 var SKIP_SEGMENTS = /* @__PURE__ */ new Set(["vendor", "testdata", "node_modules"]);
 var MAX_DIR_IMPORT_FILES = 60;
 var MAX_SIBLINGS_TEST = 200;
@@ -23665,7 +23707,7 @@ function isGoFile(file2) {
   return !segs.slice(0, -1).some((s) => SKIP_SEGMENTS.has(s) || s.startsWith("_") || s.startsWith("."));
 }
 var dirOf = (file2) => {
-  const d = import_node_path7.posix.dirname(file2);
+  const d = import_node_path8.posix.dirname(file2);
   return d === "." ? "" : d;
 };
 function stripComments(text) {
@@ -23678,7 +23720,7 @@ function parseGoMod(dir, text) {
   const add = (spec) => {
     const m = /^\s*(\S+)(?:\s+v\S+)?\s*=>\s*(\.{1,2}\/\S*|\.\.?)\s*$/.exec(spec.trim());
     if (!m) return;
-    const target = import_node_path7.posix.normalize(import_node_path7.posix.join(dir || ".", m[2]));
+    const target = import_node_path8.posix.normalize(import_node_path8.posix.join(dir || ".", m[2]));
     if (target.startsWith("..")) return;
     replaces.push({ dir: target === "." ? "" : target, path: m[1].replace(/^"|"$/g, "") });
   };
@@ -23762,7 +23804,7 @@ var goIndexer = {
       else pkgFiles.set(d, [f]);
     }
     for (const f of files) {
-      if (import_node_path7.posix.basename(f) !== "go.mod") continue;
+      if (import_node_path8.posix.basename(f) !== "go.mod") continue;
       const segs = f.split("/").slice(0, -1);
       if (segs.some((s) => SKIP_SEGMENTS.has(s))) continue;
       const text = await read(f);
@@ -23790,7 +23832,7 @@ var goIndexer = {
       const mod = st.modules.find((m) => spec === m.path || spec.startsWith(`${m.path}/`));
       if (!mod) continue;
       const rest = spec.slice(mod.path.length).replace(/^\//, "");
-      const dir = import_node_path7.posix.normalize(import_node_path7.posix.join(mod.dir || ".", rest || "."));
+      const dir = import_node_path8.posix.normalize(import_node_path8.posix.join(mod.dir || ".", rest || "."));
       imports.push(
         ...(st.pkgFiles.get(dir === "." ? "" : dir) ?? []).slice(0, MAX_DIR_IMPORT_FILES)
       );
@@ -23813,7 +23855,7 @@ async function findModuleDirs(repoDir) {
     if (visited++ > 2e3 || out.length >= 50) return;
     let entries;
     try {
-      entries = await (0, import_promises8.readdir)((0, import_node_path7.join)(repoDir, rel), { withFileTypes: true });
+      entries = await (0, import_promises8.readdir)((0, import_node_path8.join)(repoDir, rel), { withFileTypes: true });
     } catch {
       return;
     }
@@ -23833,7 +23875,7 @@ var goInstall = {
   // -modcacherw keeps the module cache removable. Nothing from the repository runs.
   async detect(repoDir) {
     const dirs = await findModuleDirs(repoDir);
-    const cmds = dirs.filter((d) => !(0, import_node_fs5.existsSync)((0, import_node_path7.join)(repoDir, d, "vendor", "modules.txt"))).map(
+    const cmds = dirs.filter((d) => !(0, import_node_fs6.existsSync)((0, import_node_path8.join)(repoDir, d, "vendor", "modules.txt"))).map(
       (d) => `(${d ? `cd ${sq(d)} && ` : ""}GOTOOLCHAIN=local GOFLAGS=-modcacherw go mod download)`
     );
     return cmds.length ? cmds.join(" && ") : null;
@@ -24037,40 +24079,40 @@ async function prepareOverlay(ctx) {
   }
   const goroot = await root;
   if (!goroot) return { reason: "go env GOROOT failed" };
-  const hookSrc = (0, import_node_path7.join)(ctx.hooksDir, "go", "evidence_hook.go");
-  if (!(0, import_node_fs5.existsSync)(hookSrc)) return { reason: `the hook source is missing (${hookSrc})` };
-  const httpDir = (0, import_node_path7.join)(goroot, "src", "net", "http");
+  const hookSrc = (0, import_node_path8.join)(ctx.hooksDir, "go", "evidence_hook.go");
+  if (!(0, import_node_fs6.existsSync)(hookSrc)) return { reason: `the hook source is missing (${hookSrc})` };
+  const httpDir = (0, import_node_path8.join)(goroot, "src", "net", "http");
   const sources = [];
   for (const name of ["roundtrip.go", "transport.go"]) {
     try {
-      sources.push({ name, text: await (0, import_promises8.readFile)((0, import_node_path7.join)(httpDir, name), "utf8") });
+      sources.push({ name, text: await (0, import_promises8.readFile)((0, import_node_path8.join)(httpDir, name), "utf8") });
     } catch {
     }
   }
   const rewritten = rewriteTransportRoundTrip(sources);
   if (!Array.isArray(rewritten)) return { reason: `${rewritten.reason} in ${httpDir}` };
   const patchedFiles = rewritten;
-  const dir = (0, import_node_path7.join)(ctx.homeDir, ".evidence-go-overlay");
+  const dir = (0, import_node_path8.join)(ctx.homeDir, ".evidence-go-overlay");
   await (0, import_promises8.mkdir)(dir, { recursive: true });
-  const hookFile = (0, import_node_path7.join)(dir, "evidence_hook.go");
+  const hookFile = (0, import_node_path8.join)(dir, "evidence_hook.go");
   const replace = {};
   for (const pf of patchedFiles) {
-    const patchedFile = (0, import_node_path7.join)(dir, `patched-${pf.name}`);
+    const patchedFile = (0, import_node_path8.join)(dir, `patched-${pf.name}`);
     await (0, import_promises8.writeFile)(patchedFile, pf.text);
-    replace[(0, import_node_path7.join)(httpDir, pf.name)] = patchedFile;
+    replace[(0, import_node_path8.join)(httpDir, pf.name)] = patchedFile;
   }
   await (0, import_promises8.copyFile)(hookSrc, hookFile);
-  const overlay = (0, import_node_path7.join)(dir, "overlay.json");
+  const overlay = (0, import_node_path8.join)(dir, "overlay.json");
   await (0, import_promises8.writeFile)(
     overlay,
-    JSON.stringify({ Replace: { ...replace, [(0, import_node_path7.join)(httpDir, "evidence_hook.go")]: hookFile } })
+    JSON.stringify({ Replace: { ...replace, [(0, import_node_path8.join)(httpDir, "evidence_hook.go")]: hookFile } })
   );
   return { file: overlay };
 }
 function moduleRootOf(repoDir, file2) {
   let dir = dirOf(file2);
   for (; ; ) {
-    if ((0, import_node_fs5.existsSync)((0, import_node_path7.join)(repoDir, dir, "go.mod"))) return dir;
+    if ((0, import_node_fs6.existsSync)((0, import_node_path8.join)(repoDir, dir, "go.mod"))) return dir;
     if (dir === "") return null;
     dir = dirOf(dir);
   }
@@ -24078,7 +24120,7 @@ function moduleRootOf(repoDir, file2) {
 function hasWorkFile(repoDir, modRoot) {
   let dir = modRoot;
   for (; ; ) {
-    if ((0, import_node_fs5.existsSync)((0, import_node_path7.join)(repoDir, dir, "go.work"))) return true;
+    if ((0, import_node_fs6.existsSync)((0, import_node_path8.join)(repoDir, dir, "go.work"))) return true;
     if (dir === "") return false;
     dir = dirOf(dir);
   }
@@ -24086,11 +24128,11 @@ function hasWorkFile(repoDir, modRoot) {
 var reEscape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 async function runGoFile(ctx, file2, n, run3) {
   const phase1 = run3 === 0;
-  const junit = (0, import_node_path7.join)(ctx.raw, `junit-go-${n}.xml`);
-  const logPath = (0, import_node_path7.join)(ctx.raw, phase1 ? `go-run-${n}.log` : `perf-go-run-${run3}-${n}.log`);
+  const junit = (0, import_node_path8.join)(ctx.raw, `junit-go-${n}.xml`);
+  const logPath = (0, import_node_path8.join)(ctx.raw, phase1 ? `go-run-${n}.log` : `perf-go-run-${run3}-${n}.log`);
   let titles = [];
   try {
-    titles = goTestNames(await (0, import_promises8.readFile)((0, import_node_path7.join)(ctx.repoDir, file2), "utf8"));
+    titles = goTestNames(await (0, import_promises8.readFile)((0, import_node_path8.join)(ctx.repoDir, file2), "utf8"));
   } catch {
   }
   const fail = async (reason) => {
@@ -24114,7 +24156,7 @@ async function runGoFile(ctx, file2, n, run3) {
   if (titles.length === 0) return fail("no Test functions found in the file");
   const modRoot = moduleRootOf(ctx.repoDir, file2);
   if (modRoot === null) return fail("no go.mod found above this test file");
-  const pkg = import_node_path7.posix.relative(modRoot, dirOf(file2));
+  const pkg = import_node_path8.posix.relative(modRoot, dirOf(file2));
   const pkgArg = pkg === "" ? "." : `./${pkg}`;
   let overlayArgs = [];
   const ov = await prepareOverlay(ctx).catch((e) => ({ reason: e.message }));
@@ -24125,7 +24167,7 @@ async function runGoFile(ctx, file2, n, run3) {
       `FAILED to enable HTTP capture for the tests in this file: ${ov.reason}. The tests ran WITHOUT HTTP capture, so no request/response evidence exists for them (this Go toolchain's net/http is not supported by the evidence hook).`
     );
   }
-  const vendored = (0, import_node_fs5.existsSync)((0, import_node_path7.join)(ctx.repoDir, modRoot, "vendor", "modules.txt"));
+  const vendored = (0, import_node_fs6.existsSync)((0, import_node_path8.join)(ctx.repoDir, modRoot, "vendor", "modules.txt"));
   const flags = vendored || hasWorkFile(ctx.repoDir, modRoot) ? "-modcacherw" : "-mod=mod -modcacherw";
   const env = ctx.env({
     GOTOOLCHAIN: "local",
@@ -24151,7 +24193,7 @@ async function runGoFile(ctx, file2, n, run3) {
   const r = await ctx.exec(
     "go",
     args,
-    (0, import_node_path7.join)(ctx.repoDir, modRoot),
+    (0, import_node_path8.join)(ctx.repoDir, modRoot),
     env,
     Math.max(1, ctx.left()),
     ctx.signal,
@@ -24184,9 +24226,9 @@ var goRunners = [
 ];
 
 // runner/src/lang/jvm.ts
-var import_node_fs6 = require("node:fs");
+var import_node_fs7 = require("node:fs");
 var import_promises9 = require("node:fs/promises");
-var import_node_path8 = require("node:path");
+var import_node_path9 = require("node:path");
 var import_node_url2 = require("node:url");
 var JVM_FILE = /\.(java|kt)$/;
 var SOURCE_ROOT = /(?:^|\/)src\/([^/]+)\/(?:java|kotlin)\//;
@@ -24206,7 +24248,7 @@ function packageOf(source) {
 }
 function topLevelNames(file2, source) {
   const names = /* @__PURE__ */ new Set();
-  const stem = import_node_path8.posix.basename(file2).replace(/\.(java|kt)$/, "");
+  const stem = import_node_path9.posix.basename(file2).replace(/\.(java|kt)$/, "");
   names.add(stem);
   const types = source.matchAll(
     /^(?:(?:public|private|internal|protected|abstract|final|open|sealed|data|enum|annotation|inner|static|value|fun)[ \t]+)*(?:class|interface|object|record|typealias|@interface)[ \t]+(\w+)/gm
@@ -24422,7 +24464,7 @@ function testTitles(source) {
   return [...new Set(titles)];
 }
 function isAbstractPrimary(file2, source) {
-  const stem = import_node_path8.posix.basename(file2).replace(/\.(java|kt)$/, "");
+  const stem = import_node_path9.posix.basename(file2).replace(/\.(java|kt)$/, "");
   return new RegExp(String.raw`\babstract\b[^{;=()]{0,200}?\bclass\s+${stem}\b`).test(source);
 }
 var jvmIndexer = {
@@ -24448,7 +24490,7 @@ var jvmIndexer = {
     const state = raw;
     const source = stripComments2(original);
     const pkg = packageOf(source);
-    const base2 = import_node_path8.posix.basename(file2);
+    const base2 = import_node_path9.posix.basename(file2);
     const hasTest = TEST_ANNOTATION.test(source);
     const inTestRoot = TEST_ROOT.test(file2);
     const framework = hasTest && !ANDROID_SET.test(file2) && (inTestRoot || TEST_NAME.test(base2)) && !isAbstractPrimary(file2, source) ? "junit" : null;
@@ -24488,39 +24530,39 @@ var GRADLE_BUILD = ["build.gradle", "build.gradle.kts"];
 var GRADLE_SETTINGS = ["settings.gradle", "settings.gradle.kts"];
 var SKIP = /* @__PURE__ */ new Set(["node_modules", ".git", "build", "target", ".gradle", ".idea", ".evidence"]);
 function has(dir, names) {
-  return names.some((n) => (0, import_node_fs6.existsSync)((0, import_node_path8.join)(dir, n)));
+  return names.some((n) => (0, import_node_fs7.existsSync)((0, import_node_path9.join)(dir, n)));
 }
 function pomModules(pomPath) {
   let text;
   try {
-    text = (0, import_node_fs6.readFileSync)(pomPath, "utf8");
+    text = (0, import_node_fs7.readFileSync)(pomPath, "utf8");
   } catch {
     return /* @__PURE__ */ new Set();
   }
   const out = /* @__PURE__ */ new Set();
   for (const m of text.replace(/<!--[\s\S]*?-->/g, " ").matchAll(/<module>\s*([^<]*?)\s*<\/module>/g)) {
-    let v = import_node_path8.posix.normalize(m[1].replace(/\\/g, "/")).replace(/\/pom\.xml$/, "");
+    let v = import_node_path9.posix.normalize(m[1].replace(/\\/g, "/")).replace(/\/pom\.xml$/, "");
     v = v.replace(/\/+$/, "");
     if (v && v !== ".") out.add(v);
   }
   return out;
 }
 function planFor(repoDir, file2) {
-  const parts = import_node_path8.posix.dirname(file2).split("/").filter((p) => p && p !== ".");
+  const parts = import_node_path9.posix.dirname(file2).split("/").filter((p) => p && p !== ".");
   const dirs = [""];
   for (let i = 0; i < parts.length; i++) dirs.push(parts.slice(0, i + 1).join("/"));
-  const abs = (d) => (0, import_node_path8.join)(repoDir, d);
+  const abs = (d) => (0, import_node_path9.join)(repoDir, d);
   let mod = null;
   for (let i = dirs.length - 1; i >= 0 && mod === null; i--)
     if (has(abs(dirs[i]), [MAVEN, ...GRADLE_BUILD])) mod = dirs[i];
   if (mod === null) return null;
-  if ((0, import_node_fs6.existsSync)(abs((0, import_node_path8.join)(mod, MAVEN)))) {
+  if ((0, import_node_fs7.existsSync)(abs((0, import_node_path9.join)(mod, MAVEN)))) {
     let root2 = mod;
     for (let i = dirs.indexOf(root2) - 1; i >= 0; i--) {
       const d = dirs[i];
-      if (!(0, import_node_fs6.existsSync)(abs((0, import_node_path8.join)(d, MAVEN)))) continue;
-      const rel = import_node_path8.posix.relative(d || ".", root2);
-      if (!pomModules(abs((0, import_node_path8.join)(d, MAVEN))).has(rel)) break;
+      if (!(0, import_node_fs7.existsSync)(abs((0, import_node_path9.join)(d, MAVEN)))) continue;
+      const rel = import_node_path9.posix.relative(d || ".", root2);
+      if (!pomModules(abs((0, import_node_path9.join)(d, MAVEN))).has(rel)) break;
       root2 = d;
     }
     return { tool: "maven", root: root2, module: mod };
@@ -24543,8 +24585,8 @@ function planFor(repoDir, file2) {
 async function buildRoots(repoDir) {
   const found = [];
   async function visit2(rel, depth, inMaven, inGradle) {
-    const abs = (0, import_node_path8.join)(repoDir, rel);
-    const maven = (0, import_node_fs6.existsSync)((0, import_node_path8.join)(abs, MAVEN));
+    const abs = (0, import_node_path9.join)(repoDir, rel);
+    const maven = (0, import_node_fs7.existsSync)((0, import_node_path9.join)(abs, MAVEN));
     const gradle = has(abs, [...GRADLE_SETTINGS, ...GRADLE_BUILD]);
     if (maven && !inMaven) found.push({ tool: "maven", dir: rel });
     else if (gradle && !maven && !inGradle && !inMaven) found.push({ tool: "gradle", dir: rel });
@@ -24568,7 +24610,7 @@ async function buildRoots(repoDir) {
   await visit2("", 0, false, false);
   return found;
 }
-var HOOKS2 = (0, import_node_path8.join)((0, import_node_path8.dirname)((0, import_node_url2.fileURLToPath)(__gitapprove_import_meta_url)), "..", "..", "hooks", "jvm");
+var HOOKS2 = (0, import_node_path9.join)((0, import_node_path9.dirname)((0, import_node_url2.fileURLToPath)(__gitapprove_import_meta_url)), "..", "..", "hooks", "jvm");
 var q3 = (s) => `'${s.replace(/'/g, `'\\''`)}'`;
 var DIST_URL = /^https:\/\/services\.gradle\.org\/distributions\/gradle-([0-9][0-9A-Za-z._-]*)-(?:bin|all)\.zip$/;
 function parseWrapperProperties(text) {
@@ -24590,16 +24632,16 @@ function parseWrapperProperties(text) {
 function gradleDistFor(repoDir, root) {
   try {
     return parseWrapperProperties(
-      (0, import_node_fs6.readFileSync)((0, import_node_path8.join)(repoDir, root, "gradle", "wrapper", "gradle-wrapper.properties"), "utf8")
+      (0, import_node_fs7.readFileSync)((0, import_node_path9.join)(repoDir, root, "gradle", "wrapper", "gradle-wrapper.properties"), "utf8")
     );
   } catch {
     return null;
   }
 }
 function gradleBinFor(home, version2) {
-  return (0, import_node_path8.join)(home, ".gradle", "evidence-dists", `gradle-${version2}`, "bin", "gradle");
+  return (0, import_node_path9.join)(home, ".gradle", "evidence-dists", `gradle-${version2}`, "bin", "gradle");
 }
-var ENV_SH = (0, import_node_path8.join)(HOOKS2, "install-env.sh");
+var ENV_SH = (0, import_node_path9.join)(HOOKS2, "install-env.sh");
 function mavenInstall(dir) {
   const repo = `-Dmaven.repo.local="$HOME/.m2/repository"`;
   const fetchProviders = [
@@ -24610,8 +24652,8 @@ function mavenInstall(dir) {
   return `(set -e; . ${q3(ENV_SH)}; cd ${q3(dir || ".")}; mvn -B -q ${repo} org.apache.maven.plugins:maven-dependency-plugin:go-offline; ${fetchProviders})`;
 }
 function gradleInstall(dir, dist) {
-  const fetch2 = dist ? `GRADLE=$(node ${q3((0, import_node_path8.join)(HOOKS2, "fetch-gradle.mjs"))} ${q3(dist.version)} ${q3(dist.url)} ${q3(dist.sha256 ?? "-")} "$HOME/.gradle/evidence-dists" || true)` : `GRADLE=`;
-  return `(set -e; . ${q3(ENV_SH)}; cd ${q3(dir || ".")}; ${fetch2}; if [ -z "$GRADLE" ]; then GRADLE=gradle; fi; "$GRADLE" --no-daemon --console=plain -q --no-configuration-cache -I ${q3((0, import_node_path8.join)(HOOKS2, "resolve.init.gradle"))} evidenceResolveAll)`;
+  const fetch2 = dist ? `GRADLE=$(node ${q3((0, import_node_path9.join)(HOOKS2, "fetch-gradle.mjs"))} ${q3(dist.version)} ${q3(dist.url)} ${q3(dist.sha256 ?? "-")} "$HOME/.gradle/evidence-dists" || true)` : `GRADLE=`;
+  return `(set -e; . ${q3(ENV_SH)}; cd ${q3(dir || ".")}; ${fetch2}; if [ -z "$GRADLE" ]; then GRADLE=gradle; fi; "$GRADLE" --no-daemon --console=plain -q --no-configuration-cache -I ${q3((0, import_node_path9.join)(HOOKS2, "resolve.init.gradle"))} evidenceResolveAll)`;
 }
 var MAVEN_SCRIPTS_REASON = "Maven builds run plugins and extensions from the build files; allow dependency scripts in the evidence config to run Maven tests";
 var GRADLE_SCRIPTS_REASON = "Gradle builds run build scripts; allow dependency scripts in the evidence config to run Gradle tests";
@@ -24635,14 +24677,14 @@ var jvmInstall = {
 function findOnPath2(name, pathVar) {
   for (const d of (pathVar ?? "").split(":")) {
     if (!d) continue;
-    const p = (0, import_node_path8.join)(d, name);
-    if ((0, import_node_fs6.existsSync)(p)) return p;
+    const p = (0, import_node_path9.join)(d, name);
+    if ((0, import_node_fs7.existsSync)(p)) return p;
   }
   return null;
 }
 function testClassesOf(file2, source) {
   const pkg = packageOf(source);
-  const stem = import_node_path8.posix.basename(file2).replace(/\.(java|kt)$/, "");
+  const stem = import_node_path9.posix.basename(file2).replace(/\.(java|kt)$/, "");
   const q22 = (n) => pkg ? `${pkg}.${n}` : n;
   const declared = [
     ...source.matchAll(/^(?:(?:public|internal|open|private)\s+)*(?:final\s+)?class\s+(\w+)/gm)
@@ -24651,7 +24693,7 @@ function testClassesOf(file2, source) {
   return declared.map(q22);
 }
 function gradlePath(root, module2) {
-  const rel = root ? import_node_path8.posix.relative(root, module2) : module2;
+  const rel = root ? import_node_path9.posix.relative(root, module2) : module2;
   return rel ? ":" + rel.split("/").join(":") : "";
 }
 function parseGradleSettings(text) {
@@ -24670,21 +24712,21 @@ function parseGradleSettings(text) {
   for (const m of src.matchAll(
     /\bproject\s*\(\s*(["'])([^"'\n]+)\1\s*\)\s*\.\s*projectDir\s*=\s*(?:file\s*\(\s*|new\s+File\s*\(\s*settingsDir\s*,\s*|File\s*\(\s*settingsDir\s*,\s*)(["'])([^"'\n]+)\3/g
   ))
-    dirs.set(norm2(m[2]), import_node_path8.posix.normalize(m[4]).replace(/\/$/, ""));
+    dirs.set(norm2(m[2]), import_node_path9.posix.normalize(m[4]).replace(/\/$/, ""));
   return dirs;
 }
 function gradleProjectPath(repoDir, plan) {
-  const rel = plan.root ? import_node_path8.posix.relative(plan.root, plan.module) : plan.module;
+  const rel = plan.root ? import_node_path9.posix.relative(plan.root, plan.module) : plan.module;
   if (rel === "") return "";
   for (const name of GRADLE_SETTINGS) {
     let text;
     try {
-      text = (0, import_node_fs6.readFileSync)((0, import_node_path8.join)(repoDir, plan.root, name), "utf8");
+      text = (0, import_node_fs7.readFileSync)((0, import_node_path9.join)(repoDir, plan.root, name), "utf8");
     } catch {
       continue;
     }
     for (const [path, dir] of parseGradleSettings(text))
-      if (import_node_path8.posix.normalize(dir) === rel) return path;
+      if (import_node_path9.posix.normalize(dir) === rel) return path;
   }
   return gradlePath(plan.root, plan.module);
 }
@@ -24698,8 +24740,8 @@ function mavenArgs(home, plan, classes) {
     "-B",
     "-o",
     "-q",
-    `-Dmaven.repo.local=${(0, import_node_path8.join)(home, ".m2", "repository")}`,
-    ...plan.module === plan.root ? [] : ["-pl", import_node_path8.posix.relative(plan.root, plan.module) || ".", "-am"],
+    `-Dmaven.repo.local=${(0, import_node_path9.join)(home, ".m2", "repository")}`,
+    ...plan.module === plan.root ? [] : ["-pl", import_node_path9.posix.relative(plan.root, plan.module) || ".", "-am"],
     `-Dtest=${filter}`,
     "-Dsurefire.failIfNoSpecifiedTests=false",
     "-DfailIfNoSpecifiedTests=false",
@@ -24747,7 +24789,7 @@ async function reportsFor(dir, classes) {
   return names.filter((n) => /^TEST-.*\.xml$/.test(n)).filter((n) => {
     const cls = n.slice(5, -4);
     return classes.some((c) => cls === c || cls.startsWith(`${c}$`));
-  }).sort().map((n) => (0, import_node_path8.join)(dir, n));
+  }).sort().map((n) => (0, import_node_path9.join)(dir, n));
 }
 function prefixNested(xml) {
   return xml.replace(/<testcase\b[^>]*>/g, (tag) => {
@@ -24792,11 +24834,11 @@ ${cases}
 </testsuites>
 `;
 }
-var AGENT_SOURCE = (0, import_node_path8.join)(HOOKS2, "EvidenceAgent.java");
+var AGENT_SOURCE = (0, import_node_path9.join)(HOOKS2, "EvidenceAgent.java");
 var agents = /* @__PURE__ */ new Map();
 function ensureAgent(ctx, where) {
-  const dir = (0, import_node_path8.join)(ctx.homeDir, ".evidence-jvm");
-  const jar = (0, import_node_path8.join)(dir, "evidence-agent.jar");
+  const dir = (0, import_node_path9.join)(ctx.homeDir, ".evidence-jvm");
+  const jar = (0, import_node_path9.join)(dir, "evidence-agent.jar");
   let p = agents.get(jar);
   if (!p) {
     p = buildAgent(ctx, where, dir, jar);
@@ -24805,11 +24847,7 @@ function ensureAgent(ctx, where) {
   return p;
 }
 async function buildAgent(ctx, where, dir, jar) {
-  if (/["\r\n]/.test(jar)) {
-    await ctx.note(where, "HTTP capture is off: the home directory path contains a quote");
-    return null;
-  }
-  if ((0, import_node_fs6.existsSync)(jar)) return jar;
+  if ((0, import_node_fs7.existsSync)(jar)) return carriableAgent(ctx, where, jar);
   const env = ctx.env({});
   const javac = findOnPath2("javac", env.PATH);
   const jarTool = findOnPath2("jar", env.PATH);
@@ -24820,16 +24858,16 @@ async function buildAgent(ctx, where, dir, jar) {
     );
     return null;
   }
-  const classes = (0, import_node_path8.join)(dir, "agent-classes");
+  const classes = (0, import_node_path9.join)(dir, "agent-classes");
   await (0, import_promises9.mkdir)(classes, { recursive: true });
-  await (0, import_promises9.writeFile)((0, import_node_path8.join)(dir, "agent.mf"), "Premain-Class: EvidenceAgent\n");
-  const log2 = (0, import_node_path8.join)(dir, "agent-build.log");
+  await (0, import_promises9.writeFile)((0, import_node_path9.join)(dir, "agent.mf"), "Premain-Class: EvidenceAgent\n");
+  const log2 = (0, import_node_path9.join)(dir, "agent-build.log");
   const t = 12e4;
   const a = await ctx.exec(javac, ["-d", classes, AGENT_SOURCE], dir, env, t, ctx.signal, log2);
-  const tmp = (0, import_node_path8.join)(dir, `agent-${process.pid}.jar`);
+  const tmp = (0, import_node_path9.join)(dir, `agent-${process.pid}.jar`);
   const b = a.code === 0 ? await ctx.exec(
     jarTool,
-    ["cfm", tmp, (0, import_node_path8.join)(dir, "agent.mf"), "-C", classes, "."],
+    ["cfm", tmp, (0, import_node_path9.join)(dir, "agent.mf"), "-C", classes, "."],
     dir,
     env,
     t,
@@ -24841,7 +24879,16 @@ async function buildAgent(ctx, where, dir, jar) {
     return null;
   }
   await (0, import_promises9.rename)(tmp, jar);
-  return jar;
+  return carriableAgent(ctx, where, jar);
+}
+async function carriableAgent(ctx, where, jar) {
+  const path = carriablePath(jar, /["\r\n=]/);
+  if (!path)
+    await ctx.note(
+      where,
+      "HTTP capture is off: the home directory path holds a quote or '=', which JAVA_TOOL_OPTIONS cannot carry, and no link to the capture agent could be made in the temporary directory"
+    );
+  return path;
 }
 var gradleVersions = /* @__PURE__ */ new Map();
 function gradleVersionOf(ctx, bin, known) {
@@ -24849,9 +24896,9 @@ function gradleVersionOf(ctx, bin, known) {
   let p = gradleVersions.get(bin);
   if (!p) {
     p = (async () => {
-      const dir = (0, import_node_path8.join)(ctx.homeDir, ".evidence-jvm");
+      const dir = (0, import_node_path9.join)(ctx.homeDir, ".evidence-jvm");
       await (0, import_promises9.mkdir)(dir, { recursive: true });
-      const log2 = (0, import_node_path8.join)(dir, `gradle-version-${gradleVersions.size}.log`);
+      const log2 = (0, import_node_path9.join)(dir, `gradle-version-${gradleVersions.size}.log`);
       await ctx.exec(
         bin,
         ["--version", "--console=plain", "--no-daemon"],
@@ -24871,7 +24918,7 @@ function gradleVersionOf(ctx, bin, known) {
 async function resolveGradle(ctx, plan) {
   const dist = gradleDistFor(ctx.repoDir, plan.root);
   const installed = dist ? gradleBinFor(ctx.homeDir, dist.version) : null;
-  if (installed && (0, import_node_fs6.existsSync)(installed)) return { bin: installed, version: dist.version };
+  if (installed && (0, import_node_fs7.existsSync)(installed)) return { bin: installed, version: dist.version };
   const bin = findOnPath2("gradle", ctx.env({}).PATH);
   return { bin, version: bin ? await gradleVersionOf(ctx, bin, null) : null };
 }
@@ -24879,7 +24926,7 @@ async function runJvmFile(ctx, file2, n, run3) {
   const none = { code: null, timedOut: false };
   let source;
   try {
-    source = await (0, import_promises9.readFile)((0, import_node_path8.join)(ctx.repoDir, file2), "utf8");
+    source = await (0, import_promises9.readFile)((0, import_node_path9.join)(ctx.repoDir, file2), "utf8");
   } catch {
     await ctx.note(file2, "test file is unreadable");
     return none;
@@ -24890,7 +24937,7 @@ async function runJvmFile(ctx, file2, n, run3) {
     if (run3 === 0) {
       await (0, import_promises9.mkdir)(ctx.raw, { recursive: true });
       await (0, import_promises9.writeFile)(
-        (0, import_node_path8.join)(ctx.raw, `junit-jvm-${n}.xml`),
+        (0, import_node_path9.join)(ctx.raw, `junit-jvm-${n}.xml`),
         unrunnableReport2(classes, testTitles(stripComments2(source)), reason)
       );
     }
@@ -24907,13 +24954,13 @@ async function runJvmFile(ctx, file2, n, run3) {
     if (!mvn) return fail("this module is built with Maven and mvn is not installed");
     cmd = mvn;
     args = mavenArgs(ctx.homeDir, plan, classes);
-    reportDir = (0, import_node_path8.join)(ctx.repoDir, plan.module, "target", "surefire-reports");
+    reportDir = (0, import_node_path9.join)(ctx.repoDir, plan.module, "target", "surefire-reports");
   } else {
     const gradle = await resolveGradle(ctx, plan);
     if (!gradle.bin) return fail("this module is built with Gradle and gradle is not installed");
     cmd = gradle.bin;
     args = gradleArgs(plan, file2, classes, gradle.version, gradleProjectPath(ctx.repoDir, plan));
-    reportDir = (0, import_node_path8.join)(ctx.repoDir, plan.module, "build", "test-results", gradleTestTask(file2));
+    reportDir = (0, import_node_path9.join)(ctx.repoDir, plan.module, "build", "test-results", gradleTestTask(file2));
   }
   for (const f of await reportsFor(reportDir, classes)) await (0, import_promises9.rm)(f, { force: true });
   const agent = await ensureAgent(ctx, file2);
@@ -24930,14 +24977,14 @@ async function runJvmFile(ctx, file2, n, run3) {
       ...run3 > 0 ? { EVIDENCE_PERF_RUN: String(run3) } : {}
     });
     await (0, import_promises9.mkdir)(ctx.raw, { recursive: true });
-    const log2 = (0, import_node_path8.join)(ctx.raw, run3 > 0 ? `perf-jvm-run-${run3}-${n}.log` : `jvm-run-${n}.log`);
-    const cwd = (0, import_node_path8.join)(ctx.repoDir, plan.root);
+    const log2 = (0, import_node_path9.join)(ctx.raw, run3 > 0 ? `perf-jvm-run-${run3}-${n}.log` : `jvm-run-${n}.log`);
+    const cwd = (0, import_node_path9.join)(ctx.repoDir, plan.root);
     const r = await ctx.exec(cmd, args, cwd, env, Math.max(1, ctx.left()), ctx.signal, log2);
     if (run3 === 0) {
       const files = await reportsFor(reportDir, classes);
       if (files.length > 0) {
         const xmls = await Promise.all(files.map((f) => (0, import_promises9.readFile)(f, "utf8")));
-        await (0, import_promises9.writeFile)((0, import_node_path8.join)(ctx.raw, `junit-jvm-${n}.xml`), mergeReports(xmls));
+        await (0, import_promises9.writeFile)((0, import_node_path9.join)(ctx.raw, `junit-jvm-${n}.xml`), mergeReports(xmls));
       } else {
         const tail2 = await (0, import_promises9.readFile)(log2, "utf8").catch(() => "");
         await fail(
@@ -24958,10 +25005,10 @@ var jvmRunners = [
     async unavailable(ctx) {
       const path = ctx.env({}).PATH;
       if (!findOnPath2("java", path)) return "java is not installed";
-      const dists = (0, import_node_path8.join)(ctx.homeDir, ".gradle", "evidence-dists");
+      const dists = (0, import_node_path9.join)(ctx.homeDir, ".gradle", "evidence-dists");
       const mvn = findOnPath2("mvn", path);
       const gradle = findOnPath2("gradle", path);
-      if (!mvn && !gradle && !(0, import_node_fs6.existsSync)(dists)) return "neither Maven nor Gradle is installed";
+      if (!mvn && !gradle && !(0, import_node_fs7.existsSync)(dists)) return "neither Maven nor Gradle is installed";
       await ensureAgent(ctx, "jvm");
       if (gradle) await gradleVersionOf(ctx, gradle, null);
       return null;
@@ -24971,9 +25018,10 @@ var jvmRunners = [
 ];
 
 // runner/src/lang/php.ts
-var import_node_fs7 = require("node:fs");
+var import_node_fs8 = require("node:fs");
 var import_promises10 = require("node:fs/promises");
-var import_node_path9 = require("node:path");
+var import_node_path10 = require("node:path");
+var PHP_INI_BAD = process.platform === "win32" ? /["\r\n]|\$\{/ : /["\r\n\\]|\$\{/;
 function toStr(a) {
   let out = "";
   for (let i = 0; i < a.length; i += 8192)
@@ -25107,11 +25155,11 @@ function inBootstrapCache(file2) {
   return /(^|\/)bootstrap\/cache\//.test(file2);
 }
 var dirOf2 = (file2) => {
-  const d = import_node_path9.posix.dirname(file2);
+  const d = import_node_path10.posix.dirname(file2);
   return d === "." ? "" : d;
 };
 function norm(p) {
-  const r = import_node_path9.posix.normalize(p === "" ? "." : p);
+  const r = import_node_path10.posix.normalize(p === "" ? "." : p);
   return r === "." ? "" : r.replace(/\/$/, "");
 }
 function toArray(v) {
@@ -25128,7 +25176,7 @@ function parseComposerAutoload(dir, text) {
     return out;
   }
   if (!json2 || typeof json2 !== "object") return out;
-  const rel = (p) => norm(import_node_path9.posix.join(dir || ".", p));
+  const rel = (p) => norm(import_node_path10.posix.join(dir || ".", p));
   for (const key of ["autoload", "autoload-dev"]) {
     const sec = json2[key];
     if (!sec || typeof sec !== "object") continue;
@@ -25172,7 +25220,7 @@ function resolveClass(st, fq) {
     const rest = name.slice(base2.length);
     if (!rest) continue;
     for (const d of p.dirs) {
-      const f = norm(import_node_path9.posix.join(d || ".", `${rest.replace(/\\/g, "/")}.php`));
+      const f = norm(import_node_path10.posix.join(d || ".", `${rest.replace(/\\/g, "/")}.php`));
       if (st.fileSet.has(f)) return f;
     }
   }
@@ -25181,7 +25229,7 @@ function resolveClass(st, fq) {
     const idx = name.lastIndexOf("\\");
     const path = name.slice(0, idx + 1).replace(/\\/g, "/") + name.slice(idx + 1).replace(/_/g, "/") + ".php";
     for (const d of p.dirs) {
-      const f = norm(import_node_path9.posix.join(d || ".", path));
+      const f = norm(import_node_path10.posix.join(d || ".", path));
       if (st.fileSet.has(f)) return f;
     }
   }
@@ -25263,7 +25311,7 @@ function importsOf2(file2, code, st, uses, ns) {
   }
   const addPath = (p, rootToo) => {
     if (p.includes("://") || p.startsWith("/") || p.includes("$")) return;
-    const cand = [norm(import_node_path9.posix.join(dirOf2(file2) || ".", p))];
+    const cand = [norm(import_node_path10.posix.join(dirOf2(file2) || ".", p))];
     if (rootToo) cand.push(norm(p));
     for (const c of cand)
       if (c !== file2 && st.fileSet.has(c)) {
@@ -25670,7 +25718,7 @@ var phpIndexer = {
     const psr0 = [];
     const classmapPaths = [];
     for (const f of files) {
-      if (import_node_path9.posix.basename(f) !== "composer.json") continue;
+      if (import_node_path10.posix.basename(f) !== "composer.json") continue;
       if (f.split("/").slice(0, -1).some((s) => SKIP_SEGMENTS2.has(s)))
         continue;
       const text = await read(f);
@@ -25720,7 +25768,7 @@ async function findComposerDirs(repoDir) {
     if (visited++ > 2e3 || out.length >= MAX_PROJECTS) return;
     let entries;
     try {
-      entries = await (0, import_promises10.readdir)((0, import_node_path9.join)(repoDir, rel), { withFileTypes: true });
+      entries = await (0, import_promises10.readdir)((0, import_node_path10.join)(repoDir, rel), { withFileTypes: true });
     } catch {
       return;
     }
@@ -25759,7 +25807,7 @@ var phpInstall = {
 var xmlEsc4 = (s) => s.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f￾￿]/g, "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 var xmlUnesc = (s) => s.replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
 function phpErrorJunit(file2, titles, reason) {
-  const names = titles.length ? titles : [import_node_path9.posix.basename(file2)];
+  const names = titles.length ? titles : [import_node_path10.posix.basename(file2)];
   const body = names.map(
     (t) => `<testcase classname="${xmlEsc4(file2)}" name="${xmlEsc4(t)}" time="0"><error message="${xmlEsc4(reason.slice(0, 480))}">${xmlEsc4(reason)}</error></testcase>`
   ).join("\n");
@@ -25781,7 +25829,7 @@ function addJunitMessages(xml) {
   );
 }
 function findOnPath3(cmd, path) {
-  for (const d of (path ?? "").split(":")) if (d && (0, import_node_fs7.existsSync)((0, import_node_path9.join)(d, cmd))) return (0, import_node_path9.join)(d, cmd);
+  for (const d of (path ?? "").split(":")) if (d && (0, import_node_fs8.existsSync)((0, import_node_path10.join)(d, cmd))) return (0, import_node_path10.join)(d, cmd);
   return null;
 }
 function runOnce(cmd, args, cwd, env, timeout = 6e4) {
@@ -25816,8 +25864,8 @@ async function readTail(path, max = 1200) {
 async function projectOf(repoDir, file2) {
   let dir = dirOf2(file2);
   for (; ; ) {
-    const p = (0, import_node_path9.join)(repoDir, dir, "composer.json");
-    if ((0, import_node_fs7.existsSync)(p)) {
+    const p = (0, import_node_path10.join)(repoDir, dir, "composer.json");
+    if ((0, import_node_fs8.existsSync)(p)) {
       let vendor = "vendor";
       let bin = "";
       try {
@@ -25834,8 +25882,8 @@ async function projectOf(repoDir, file2) {
 }
 var composerEnv = (ctx, extra = {}) => ctx.env({
   COMPOSER_ALLOW_SUPERUSER: "1",
-  COMPOSER_HOME: (0, import_node_path9.join)(ctx.homeDir, ".composer"),
-  COMPOSER_CACHE_DIR: (0, import_node_path9.join)(ctx.homeDir, ".cache", "composer"),
+  COMPOSER_HOME: (0, import_node_path10.join)(ctx.homeDir, ".composer"),
+  COMPOSER_CACHE_DIR: (0, import_node_path10.join)(ctx.homeDir, ".cache", "composer"),
   COMPOSER_NO_INTERACTION: "1",
   ...extra
 });
@@ -25850,8 +25898,8 @@ function ensureAutoload(ctx, project) {
   let p = m.get(project.dir);
   if (!p) {
     p = (async () => {
-      const cwd = (0, import_node_path9.join)(ctx.repoDir, project.dir);
-      if (!(0, import_node_fs7.existsSync)((0, import_node_path9.join)(cwd, project.vendor))) return;
+      const cwd = (0, import_node_path10.join)(ctx.repoDir, project.dir);
+      if (!(0, import_node_fs8.existsSync)((0, import_node_path10.join)(cwd, project.vendor))) return;
       const composer = findOnPath3("composer", ctx.env({}).PATH);
       if (!composer) {
         await ctx.note(
@@ -25884,7 +25932,7 @@ async function checkPhp(ctx) {
   const r = await runOnce(php, ["-v"], ctx.homeDir, ctx.env({}));
   if (!r.ok) return `php does not run in this runner: ${r.out.slice(0, 200)}`;
   for (const dir of await findComposerDirs(ctx.repoDir)) {
-    const p = await projectOf(ctx.repoDir, (0, import_node_path9.join)(dir, "x.php"));
+    const p = await projectOf(ctx.repoDir, (0, import_node_path10.join)(dir, "x.php"));
     if (p && p.dir === dir) await ensureAutoload(ctx, p);
   }
   return null;
@@ -25906,14 +25954,14 @@ var TOOL = {
 };
 async function runPhpFile(framework, ctx, file2, n, run3) {
   const phase1 = run3 === 0;
-  const junit = (0, import_node_path9.join)(ctx.raw, `junit-${framework}-${n}.xml`);
-  const log2 = (0, import_node_path9.join)(
+  const junit = (0, import_node_path10.join)(ctx.raw, `junit-${framework}-${n}.xml`);
+  const log2 = (0, import_node_path10.join)(
     ctx.raw,
     phase1 ? `${framework}-run-${n}.log` : `perf-${framework}-run-${run3}-${n}.log`
   );
   let titles = [];
   try {
-    titles = phpTitlesFor(file2, await (0, import_promises10.readFile)((0, import_node_path9.join)(ctx.repoDir, file2), "utf8"), framework);
+    titles = phpTitlesFor(file2, await (0, import_promises10.readFile)((0, import_node_path10.join)(ctx.repoDir, file2), "utf8"), framework);
   } catch {
   }
   const fail = async (reason) => {
@@ -25928,24 +25976,25 @@ async function runPhpFile(framework, ctx, file2, n, run3) {
   if (!php) return fail("php is not installed in this runner");
   const project = await projectOf(ctx.repoDir, file2);
   if (!project) return fail("no composer.json found above this test file");
-  const cwd = (0, import_node_path9.join)(ctx.repoDir, project.dir);
+  const cwd = (0, import_node_path10.join)(ctx.repoDir, project.dir);
   const toolName = framework === "pest" ? "pest" : "phpunit";
   const candidates = [
-    (0, import_node_path9.join)(cwd, project.bin, toolName),
-    (0, import_node_path9.join)(cwd, project.vendor, TOOL[framework].rel)
+    (0, import_node_path10.join)(cwd, project.bin, toolName),
+    (0, import_node_path10.join)(cwd, project.vendor, TOOL[framework].rel)
   ];
-  const tool = candidates.find((c) => (0, import_node_fs7.existsSync)(c));
+  const tool = candidates.find((c) => (0, import_node_fs8.existsSync)(c));
   if (!tool)
     return fail(
       `${toolName} is not installed (no ${project.bin}/${toolName} in ${project.dir || "the repository root"}): ${TOOL[framework].hint}`
     );
   await ensureAutoload(ctx, project);
-  const hook = (0, import_node_path9.join)(ctx.hooksDir, "php", "evidence_prepend.php");
-  const hookOk = (0, import_node_fs7.existsSync)(hook) && !/["\n\r]/.test(hook);
+  const hookFile = (0, import_node_path10.join)(ctx.hooksDir, "php", "evidence_prepend.php");
+  const hook = (0, import_node_fs8.existsSync)(hookFile) ? carriablePath(hookFile, PHP_INI_BAD) : null;
+  const hookOk = hook !== null;
   if (!hookOk)
     await ctx.note(
       file2,
-      `FAILED to enable HTTP capture for the tests in this file: the hook is ${(0, import_node_fs7.existsSync)(hook) ? "at a path with a quote in it" : `missing (${hook})`}. The tests ran WITHOUT HTTP capture, so no request/response evidence exists for them.`
+      `FAILED to enable HTTP capture for the tests in this file: the hook is ${(0, import_node_fs8.existsSync)(hookFile) ? "at a path a PHP ini value cannot carry, and no link to it could be made in the temporary directory" : `missing (${hookFile})`}. The tests ran WITHOUT HTTP capture, so no request/response evidence exists for them.`
     );
   const proxy = await startRecordingProxy({
     raw: ctx.raw,
@@ -25963,7 +26012,7 @@ async function runPhpFile(framework, ctx, file2, n, run3) {
       ...hookOk ? ["-d", `auto_prepend_file="${hook}"`] : [],
       tool,
       ...phase1 ? ["--log-junit", junit] : [],
-      import_node_path9.posix.relative(project.dir || ".", file2)
+      import_node_path10.posix.relative(project.dir || ".", file2)
     ];
     await (0, import_promises10.mkdir)(ctx.raw, { recursive: true });
     const r = await ctx.exec(php, args, cwd, env, Math.max(1, ctx.left()), ctx.signal, log2);
@@ -26002,9 +26051,10 @@ var phpRunners = [
 ];
 
 // runner/src/lang/ruby.ts
-var import_node_fs8 = require("node:fs");
+var import_node_fs9 = require("node:fs");
 var import_promises11 = require("node:fs/promises");
-var import_node_path10 = require("node:path");
+var import_node_path11 = require("node:path");
+var RUBY_HOOK_FEATURE = "gitapprove_evidence_http";
 var SKIP_SEGMENTS3 = /* @__PURE__ */ new Set(["vendor", "tmp", "log", "node_modules", ".bundle"]);
 var MAX_LINE = 1500;
 var MAX_IMPORTS = 200;
@@ -26091,7 +26141,7 @@ function joinDescription(frames, own2) {
   return out;
 }
 function rubyTestInfo(file2, lines) {
-  const base2 = import_node_path10.posix.basename(file2);
+  const base2 = import_node_path11.posix.basename(file2);
   const specName = base2.endsWith("_spec.rb");
   const testName = base2.endsWith("_test.rb") || base2.startsWith("test_");
   if (!specName && !testName) return { framework: null, titles: [] };
@@ -26207,7 +26257,7 @@ function buildState(files) {
   return state;
 }
 function resolveRelative(files, path) {
-  const p = import_node_path10.posix.normalize(path);
+  const p = import_node_path11.posix.normalize(path);
   if (p.startsWith("..")) return null;
   for (const c of [p, `${p}.rb`]) if (files.has(c) && c.endsWith(".rb")) return c;
   return null;
@@ -26239,7 +26289,7 @@ function conventionalTargets(file2, files) {
 }
 function rubyImports(file2, lines, state) {
   const out = /* @__PURE__ */ new Set();
-  const dir = import_node_path10.posix.dirname(file2);
+  const dir = import_node_path11.posix.dirname(file2);
   const base2 = dir === "." ? "" : dir;
   const fromLoad = (spec) => {
     const key = spec.replace(/\.rb$/, "").replace(/^\.\//, "");
@@ -26254,18 +26304,18 @@ function rubyImports(file2, lines, state) {
   for (const { text, code } of lines) {
     if (out.size >= MAX_IMPORTS) break;
     for (const m of text.matchAll(REQUIRE_REL_RE)) {
-      const r = resolveRelative(state.files, import_node_path10.posix.join(base2 || ".", m[2]));
+      const r = resolveRelative(state.files, import_node_path11.posix.join(base2 || ".", m[2]));
       if (r) out.add(r);
     }
     for (const m of text.matchAll(REQUIRE_RE)) fromLoad(m[2]);
     for (const m of text.matchAll(AUTOLOAD_RE)) fromLoad(m[2]);
     for (const m of text.matchAll(DIR_INTERP_RE)) {
-      const r = resolveRelative(state.files, import_node_path10.posix.join(base2 || ".", m[1]));
+      const r = resolveRelative(state.files, import_node_path11.posix.join(base2 || ".", m[1]));
       if (r) out.add(r);
     }
     for (const m of text.matchAll(EXPAND_RE)) {
       const from = m[3] === "__FILE__" ? file2 : base2 || ".";
-      const r = resolveRelative(state.files, import_node_path10.posix.join(from, m[2]));
+      const r = resolveRelative(state.files, import_node_path11.posix.join(from, m[2]));
       if (r) out.add(r);
     }
     if (consts.size < MAX_CONSTS) for (const m of code.matchAll(CONST_RE)) consts.add(m[0]);
@@ -26529,7 +26579,7 @@ async function findGemDirs(repoDir) {
     if (visited++ > 2e3 || out.length >= 10) return;
     let entries;
     try {
-      entries = await (0, import_promises11.readdir)((0, import_node_path10.join)(repoDir, rel), { withFileTypes: true });
+      entries = await (0, import_promises11.readdir)((0, import_node_path11.join)(repoDir, rel), { withFileTypes: true });
     } catch {
       return;
     }
@@ -26544,8 +26594,8 @@ async function findGemDirs(repoDir) {
 }
 function bundleSettings(homeDir) {
   return {
-    BUNDLE_PATH: (0, import_node_path10.join)(homeDir, ".evidence-bundle"),
-    BUNDLE_APP_CONFIG: (0, import_node_path10.join)(homeDir, ".evidence-bundle-config"),
+    BUNDLE_PATH: (0, import_node_path11.join)(homeDir, ".evidence-bundle"),
+    BUNDLE_APP_CONFIG: (0, import_node_path11.join)(homeDir, ".evidence-bundle-config"),
     BUNDLE_WITHOUT: "production",
     BUNDLE_SILENCE_ROOT_WARNING: "1",
     BUNDLE_DISABLE_VERSION_CHECK: "1"
@@ -26564,7 +26614,7 @@ var rubyInstall = {
     if (!scripts) return `(echo ${sq3(BUNDLER_SCRIPTS_REASON)} >&2; exit 1)`;
     const settings = `export BUNDLE_PATH="$HOME/.evidence-bundle" BUNDLE_APP_CONFIG="$HOME/.evidence-bundle-config" BUNDLE_WITHOUT=production BUNDLE_SILENCE_ROOT_WARNING=1 BUNDLE_DISABLE_VERSION_CHECK=1`;
     const install = (d) => {
-      const locked = (0, import_node_fs8.existsSync)((0, import_node_path10.join)(repoDir, d, "Gemfile.lock")) || (0, import_node_fs8.existsSync)((0, import_node_path10.join)(repoDir, d, "gems.locked"));
+      const locked = (0, import_node_fs9.existsSync)((0, import_node_path11.join)(repoDir, d, "Gemfile.lock")) || (0, import_node_fs9.existsSync)((0, import_node_path11.join)(repoDir, d, "gems.locked"));
       const cd = d ? `cd ${sq3(d)} && ` : "";
       const run3 = "bundle install --jobs 4 --retry 2";
       return locked ? `(${cd}{ BUNDLE_FROZEN=true ${run3} || { echo "evidence: frozen bundle install failed, retrying without frozen" >&2; BUNDLE_FROZEN=false ${run3}; }; })` : `(${cd}${run3})`;
@@ -26598,7 +26648,7 @@ ${body}
 `;
 }
 function rubyUnrunnableReport(file2, titles, reason) {
-  const names = titles.length > 0 ? titles : [import_node_path10.posix.basename(file2)];
+  const names = titles.length > 0 ? titles : [import_node_path11.posix.basename(file2)];
   return rubyJunit(
     file2,
     names.map((name) => ({
@@ -26699,8 +26749,8 @@ function run2(cmd, args, cwd, env) {
 function findOnPath4(name, pathVar) {
   for (const d of (pathVar ?? "").split(":")) {
     if (!d) continue;
-    const p = (0, import_node_path10.join)(d, name);
-    if ((0, import_node_fs8.existsSync)(p)) return p;
+    const p = (0, import_node_path11.join)(d, name);
+    if ((0, import_node_fs9.existsSync)(p)) return p;
   }
   return null;
 }
@@ -26719,25 +26769,25 @@ function checkRuby(ctx) {
   return p;
 }
 function gemfileDirOf(repoDir, file2) {
-  let dir = import_node_path10.posix.dirname(file2);
+  let dir = import_node_path11.posix.dirname(file2);
   if (dir === ".") dir = "";
   for (; ; ) {
-    for (const g of GEMFILES) if ((0, import_node_fs8.existsSync)((0, import_node_path10.join)(repoDir, dir, g))) return { dir, gemfile: g };
+    for (const g of GEMFILES) if ((0, import_node_fs9.existsSync)((0, import_node_path11.join)(repoDir, dir, g))) return { dir, gemfile: g };
     if (dir === "") return null;
-    dir = import_node_path10.posix.dirname(dir);
+    dir = import_node_path11.posix.dirname(dir);
     if (dir === ".") dir = "";
   }
 }
 async function runRubyFile(framework, ctx, file2, n, run3) {
   const phase1 = run3 === 0;
-  const junit = (0, import_node_path10.join)(ctx.raw, `junit-${framework}-${n}.xml`);
-  const logPath = (0, import_node_path10.join)(
+  const junit = (0, import_node_path11.join)(ctx.raw, `junit-${framework}-${n}.xml`);
+  const logPath = (0, import_node_path11.join)(
     ctx.raw,
     phase1 ? `${framework}-run-${n}.log` : `perf-${framework}-run-${run3}-${n}.log`
   );
   let titles = [];
   try {
-    titles = rubyTestInfo(file2, rubyLines(await (0, import_promises11.readFile)((0, import_node_path10.join)(ctx.repoDir, file2), "utf8"))).titles;
+    titles = rubyTestInfo(file2, rubyLines(await (0, import_promises11.readFile)((0, import_node_path11.join)(ctx.repoDir, file2), "utf8"))).titles;
   } catch {
   }
   const fail = async (reason) => {
@@ -26749,28 +26799,35 @@ async function runRubyFile(framework, ctx, file2, n, run3) {
   const pathVar = ctx.env({}).PATH;
   if (gem && !findOnPath4("bundle", pathVar))
     return fail("bundler is not installed in this runner (the project has a Gemfile)");
-  const cwd = (0, import_node_path10.join)(ctx.repoDir, gem?.dir ?? "");
-  const rel = import_node_path10.posix.relative(gem?.dir ?? "", file2);
+  const cwd = (0, import_node_path11.join)(ctx.repoDir, gem?.dir ?? "");
+  const rel = import_node_path11.posix.relative(gem?.dir ?? "", file2);
   const fileArg = rel.startsWith(".") || rel.startsWith("/") ? rel : `./${rel}`;
-  const hook = (0, import_node_path10.join)(ctx.hooksDir, "ruby", "evidence_http.rb");
-  const resultsPath = (0, import_node_path10.join)(ctx.raw, `minitest-results-${n}.ndjson`);
-  const rspecJson = (0, import_node_path10.join)(ctx.raw, `rspec-results-${n}.json`);
-  const hookOk = (0, import_node_fs8.existsSync)(hook) && !/[\s"']/.test(hook);
+  const resultsPath = (0, import_node_path11.join)(ctx.raw, `minitest-results-${n}.ndjson`);
+  const rspecJson = (0, import_node_path11.join)(ctx.raw, `rspec-results-${n}.json`);
+  const hooksRuby = (0, import_node_path11.join)(ctx.hooksDir, "ruby");
+  const hookFound = (0, import_node_fs9.existsSync)((0, import_node_path11.join)(hooksRuby, `${RUBY_HOOK_FEATURE}.rb`));
+  const rubyLib = hookFound ? carriablePath(hooksRuby, PATH_LIST_BAD) : null;
+  const hookOk = rubyLib !== null;
   const env = {
     ...gem ? bundleSettings(ctx.homeDir) : {},
-    ...gem ? { BUNDLE_GEMFILE: (0, import_node_path10.join)(ctx.repoDir, gem.dir, gem.gemfile) } : {},
-    RUBYOPT: hookOk ? `-r${hook}` : "",
+    ...gem ? { BUNDLE_GEMFILE: (0, import_node_path11.join)(ctx.repoDir, gem.dir, gem.gemfile) } : {},
+    RUBYOPT: hookOk ? `-r${RUBY_HOOK_FEATURE}` : "",
+    ...hookOk ? {
+      RUBYLIB: [
+        rubyLib,
+        // Minitest 5 autoloads minitest/*_plugin.rb from the load path; on 6 the hook loads it.
+        ...framework === "minitest" && phase1 ? [(0, import_node_path11.join)(rubyLib, "plugin")] : [],
+        ctx.env({}).RUBYLIB
+      ].filter(Boolean).join(import_node_path11.delimiter)
+    } : {},
     EVIDENCE_TEST_FILE: file2,
     ...phase1 ? {} : { EVIDENCE_PERF_RUN: String(run3) },
-    ...framework === "minitest" && phase1 ? {
-      RUBYLIB: (0, import_node_path10.join)(ctx.hooksDir, "ruby", "plugin"),
-      EVIDENCE_MINITEST_RESULTS: resultsPath
-    } : {}
+    ...framework === "minitest" && phase1 ? { EVIDENCE_MINITEST_RESULTS: resultsPath } : {}
   };
   if (!hookOk)
     await ctx.note(
       file2,
-      `FAILED to enable HTTP capture for the tests in this file: the hook is ${(0, import_node_fs8.existsSync)(hook) ? "at a path with a space or quote in it (RUBYOPT cannot carry it)" : `missing (${hook})`}. The tests ran WITHOUT HTTP capture.`
+      `FAILED to enable HTTP capture${framework === "minitest" ? " and Minitest results" : ""} for the tests in this file: the hook is ${hookFound ? `at a path RUBYLIB cannot carry (it holds a '${import_node_path11.delimiter}') and no link to it could be made in the temporary directory` : `missing (${(0, import_node_path11.join)(hooksRuby, `${RUBY_HOOK_FEATURE}.rb`)})`}. The tests ran WITHOUT HTTP capture.`
     );
   let cmd;
   let args;
@@ -26791,7 +26848,7 @@ async function runRubyFile(framework, ctx, file2, n, run3) {
     const at = segs.indexOf("test");
     const pre = at > 0 ? `${segs.slice(0, at).join("/")}/` : "";
     const incs = [.../* @__PURE__ */ new Set(["test", "lib", `${pre}test`, `${pre}lib`])].filter(
-      (d) => d === "test" || d === "lib" || (0, import_node_fs8.existsSync)((0, import_node_path10.join)(ctx.repoDir, d))
+      (d) => d === "test" || d === "lib" || (0, import_node_fs9.existsSync)((0, import_node_path11.join)(ctx.repoDir, d))
     );
     cmd = gem ? "bundle" : "ruby";
     args = [...gem ? ["exec", "ruby"] : [], ...incs.map((d) => `-I${d}`), fileArg];
@@ -26868,7 +26925,7 @@ var LANG_RUNNERS = [
 async function readBounded(path, maxBytes) {
   let fh;
   try {
-    fh = await (0, import_promises12.open)(path, import_node_fs9.constants.O_RDONLY | import_node_fs9.constants.O_NOFOLLOW | import_node_fs9.constants.O_NONBLOCK);
+    fh = await (0, import_promises12.open)(path, import_node_fs10.constants.O_RDONLY | import_node_fs10.constants.O_NOFOLLOW | import_node_fs10.constants.O_NONBLOCK);
     const st = await fh.stat();
     if (!st.isFile()) return null;
     const size = Math.min(st.size, maxBytes);
@@ -26890,7 +26947,7 @@ async function readPageSnapshot(raw, rec) {
       omitted ??= "unavailable";
       return null;
     }
-    const r = await readBounded((0, import_node_path11.join)(raw, `${shot}${suffix}`), maxChars * 4);
+    const r = await readBounded((0, import_node_path12.join)(raw, `${shot}${suffix}`), maxChars * 4);
     if (!r) {
       omitted ??= "unavailable";
       return null;
@@ -27026,10 +27083,10 @@ function parseJestJson(text, file2) {
   return out;
 }
 function repoRelative(repoDir, abs) {
-  const rel = (0, import_node_path11.relative)(repoDir, abs);
+  const rel = (0, import_node_path12.relative)(repoDir, abs);
   if (!rel.startsWith("..")) return rel;
   try {
-    const real = (0, import_node_path11.relative)((0, import_node_fs9.realpathSync)(repoDir), abs);
+    const real = (0, import_node_path12.relative)((0, import_node_fs10.realpathSync)(repoDir), abs);
     return real.startsWith("..") ? rel : real;
   } catch {
     return rel;
@@ -27041,7 +27098,7 @@ function pwOutcomes(json2, repoDir) {
   const out = [];
   const visit2 = (s) => {
     for (const spec of s.specs ?? []) {
-      const file2 = repoRelative(repoDir, (0, import_node_path11.join)(rootDir, spec.file));
+      const file2 = repoRelative(repoDir, (0, import_node_path12.join)(rootDir, spec.file));
       for (const t of spec.tests ?? []) {
         const results = t.results ?? [];
         const last = results[results.length - 1];
@@ -27142,7 +27199,7 @@ async function readPerfRuns(raw, names, prefix, read = readNdjson) {
   for (const n of [...names].sort()) {
     const run3 = perfRunOf(n, prefix);
     if (run3 === null || skip.has(run3)) continue;
-    out.set(run3, [...out.get(run3) ?? [], ...await read((0, import_node_path11.join)(raw, n))]);
+    out.set(run3, [...out.get(run3) ?? [], ...await read((0, import_node_path12.join)(raw, n))]);
   }
   return out;
 }
@@ -27174,7 +27231,7 @@ function terminalHash(file2) {
 async function readLogLines(path, maxLine, maxScan, onLine) {
   let fh;
   try {
-    fh = await (0, import_promises12.open)(path, import_node_fs9.constants.O_RDONLY | import_node_fs9.constants.O_NOFOLLOW | import_node_fs9.constants.O_NONBLOCK);
+    fh = await (0, import_promises12.open)(path, import_node_fs10.constants.O_RDONLY | import_node_fs10.constants.O_NOFOLLOW | import_node_fs10.constants.O_NONBLOCK);
     if (!(await fh.stat()).isFile()) return { scanLimit: false };
     const buf = Buffer.alloc(READ_CHUNK);
     let parts = [];
@@ -27300,7 +27357,7 @@ async function readTerminal(raw, names, ran, artifactDir, needles, budget, failu
       const artifact = terminalFileName(fileNo++);
       try {
         await (0, import_promises12.mkdir)(artifactDir, { recursive: true });
-        const fh = await (0, import_promises12.open)((0, import_node_path11.join)(artifactDir, artifact), "wx");
+        const fh = await (0, import_promises12.open)((0, import_node_path12.join)(artifactDir, artifact), "wx");
         try {
           await fh.writeFile(text, "utf8");
         } finally {
@@ -27325,7 +27382,7 @@ async function readTerminal(raw, names, ran, artifactDir, needles, budget, failu
       out.push({ ...base2, artifact, omitted: null });
     };
     const scan = await readLogLines(
-      (0, import_node_path11.join)(raw, name),
+      (0, import_node_path12.join)(raw, name),
       TERMINAL_LINE_MAX_BYTES,
       TERMINAL_SCAN_MAX_BYTES,
       async (line) => {
@@ -27531,7 +27588,7 @@ async function attachScreenshotPerf(raw, names, shots) {
 async function collectStubUses(raw, names, asked) {
   const byKey = /* @__PURE__ */ new Map();
   for (const n of names.filter((x) => /^stubs-\d+\.ndjson$/.test(x)).sort()) {
-    for (const rec of await readNdjson((0, import_node_path11.join)(raw, n))) {
+    for (const rec of await readNdjson((0, import_node_path12.join)(raw, n))) {
       const kind = rec.kind === "route" || rec.kind === "host" ? rec.kind : null;
       const pattern2 = typeof rec.pattern === "string" ? rec.pattern.slice(0, 300) : null;
       if (!kind || !pattern2) continue;
@@ -27554,7 +27611,7 @@ async function collectStubUses(raw, names, asked) {
   return [...byKey.values()].slice(0, 200);
 }
 async function collect(artifactDir, repoDir, revision, summary, needles = [], feedback = {}) {
-  const raw = (0, import_node_path11.join)(artifactDir, "raw");
+  const raw = (0, import_node_path12.join)(artifactDir, "raw");
   const tests = [];
   const captures = [];
   const failures = [];
@@ -27567,7 +27624,7 @@ async function collect(artifactDir, repoDir, revision, summary, needles = [], fe
   const asked = (file2) => askedFiles.size === 0 || askedFiles.has(file2);
   for (const n of names.filter((x) => /^pw-results(?:-g\d+)?\.json$/.test(x)).sort()) {
     try {
-      const json2 = JSON.parse(await readResultsFile((0, import_node_path11.join)(raw, n)));
+      const json2 = JSON.parse(await readResultsFile((0, import_node_path12.join)(raw, n)));
       tests.push(...pwOutcomes(json2, repoDir).filter((o) => asked(o.file)));
       for (const e of (json2.errors ?? []).slice(0, 3))
         failures.push({
@@ -27587,7 +27644,7 @@ async function collect(artifactDir, repoDir, revision, summary, needles = [], fe
     const file2 = summary.ran[idx]?.file ?? ran[0]?.file ?? "unknown";
     let xml;
     try {
-      xml = await readResultsFile((0, import_node_path11.join)(raw, junitFiles[i]));
+      xml = await readResultsFile((0, import_node_path12.join)(raw, junitFiles[i]));
     } catch {
       failures.push({ where: file2.slice(0, 200), reason: "unreadable results file" });
       continue;
@@ -27607,7 +27664,7 @@ async function collect(artifactDir, repoDir, revision, summary, needles = [], fe
     const idx = Number(/^jest-(\d+)\.json$/.exec(n)?.[1] ?? "-1");
     const file2 = summary.ran[idx]?.file ?? "unknown";
     try {
-      tests.push(...parseJestJson(await readResultsFile((0, import_node_path11.join)(raw, n)), file2));
+      tests.push(...parseJestJson(await readResultsFile((0, import_node_path12.join)(raw, n)), file2));
     } catch {
       failures.push({ where: file2.slice(0, 200), reason: "unreadable Jest results file" });
     }
@@ -27615,7 +27672,7 @@ async function collect(artifactDir, repoDir, revision, summary, needles = [], fe
   const pwRecords = [];
   for (const n of names.filter((x) => x.startsWith("pw-") && x.endsWith(".ndjson")))
     pwRecords.push(
-      ...(await readNdjson((0, import_node_path11.join)(raw, n))).filter(
+      ...(await readNdjson((0, import_node_path12.join)(raw, n))).filter(
         (r) => asked(String(r.testId ?? "").split("::")[0])
       )
     );
@@ -27641,7 +27698,7 @@ async function collect(artifactDir, repoDir, revision, summary, needles = [], fe
     }
     const name = `shot-${shotNo++}.png`;
     try {
-      await (0, import_promises12.copyFile)((0, import_node_path11.join)(raw, String(s.artifact)), (0, import_node_path11.join)(artifactDir, name));
+      await (0, import_promises12.copyFile)((0, import_node_path12.join)(raw, String(s.artifact)), (0, import_node_path12.join)(artifactDir, name));
       const capture = {
         kind: "screenshot",
         testId: String(s.testId),
@@ -27670,7 +27727,7 @@ async function collect(artifactDir, repoDir, revision, summary, needles = [], fe
     });
   for (const v of videos.slice(0, 200)) {
     const name = `rec-${videoNo++}.webm`;
-    const src = (0, import_node_path11.join)(raw, String(v.artifact));
+    const src = (0, import_node_path12.join)(raw, String(v.artifact));
     const base2 = {
       kind: "recording",
       testId: String(v.testId).slice(0, 500),
@@ -27679,7 +27736,7 @@ async function collect(artifactDir, repoDir, revision, summary, needles = [], fe
       durationMs: Math.max(0, Math.min(864e5, Math.round(Number(v.durationMs) || 0)))
     };
     try {
-      const fitted = await fitRecording(src, (0, import_node_path11.join)(artifactDir, name));
+      const fitted = await fitRecording(src, (0, import_node_path12.join)(artifactDir, name));
       captures.push(
         fitted === "too-large" ? { ...base2, artifact: null, reencoded: false, omitted: "too-large" } : { ...base2, artifact: name, reencoded: fitted === "reencoded", omitted: null }
       );
@@ -27703,12 +27760,12 @@ async function collect(artifactDir, repoDir, revision, summary, needles = [], fe
   }
   const exchanges = [];
   for (const n of names.filter((x) => x.startsWith("http-") && x.endsWith(".ndjson")).sort())
-    for (const e of await readNdjson((0, import_node_path11.join)(raw, n))) {
+    for (const e of await readNdjson((0, import_node_path12.join)(raw, n))) {
       const m = String(e.method ?? "").toUpperCase();
       if (m !== "CLI" && m !== "DIALOG") exchanges.push(e);
     }
   for (const n of names.filter((x) => x.startsWith("dialog-") && x.endsWith(".ndjson")).sort())
-    for (const e of await readNdjson((0, import_node_path11.join)(raw, n)))
+    for (const e of await readNdjson((0, import_node_path12.join)(raw, n)))
       if (String(e.method ?? "") === "DIALOG" && asked(String(e.testFile ?? ""))) exchanges.push(e);
   const exchangeStart = captures.length;
   const kept = exchanges.slice(0, 5e3);
@@ -27749,7 +27806,7 @@ async function collect(artifactDir, repoDir, revision, summary, needles = [], fe
     let largeBytes = 0;
     for (const c of captures)
       if (c.kind === "recording" && c.artifact)
-        largeBytes += (await (0, import_promises12.stat)((0, import_node_path11.join)(artifactDir, c.artifact)).catch(() => null))?.size ?? 0;
+        largeBytes += (await (0, import_promises12.stat)((0, import_node_path12.join)(artifactDir, c.artifact)).catch(() => null))?.size ?? 0;
     const filesHeld = (await (0, import_promises12.readdir)(artifactDir).catch(() => [])).length;
     captures.push(
       ...await readTerminal(
@@ -27778,11 +27835,11 @@ async function collect(artifactDir, repoDir, revision, summary, needles = [], fe
       detail: "the runner could not read the terminal logs"
     });
   }
-  for (const f of await readNdjson((0, import_node_path11.join)(raw, "failures.ndjson")))
+  for (const f of await readNdjson((0, import_node_path12.join)(raw, "failures.ndjson")))
     failures.push(f);
   const perfNotes = [];
   for (const n of names.filter((x) => /^perf-failures-\d+\.ndjson$/.test(x)))
-    perfNotes.push(...await readNdjson((0, import_node_path11.join)(raw, n)));
+    perfNotes.push(...await readNdjson((0, import_node_path12.join)(raw, n)));
   const perfNote = summarizePerfNotes(perfNotes);
   if (perfNote) failures.push({ where: "performance", reason: perfNote });
   for (const s of summary.skipped)
@@ -27841,13 +27898,13 @@ async function collect(artifactDir, repoDir, revision, summary, needles = [], fe
     ACTION_MANIFEST_MAX_CHARS - withoutDropped - MANIFEST_MARGIN_CHARS
   );
   await (0, import_promises12.mkdir)(artifactDir, { recursive: true });
-  await (0, import_promises12.writeFile)((0, import_node_path11.join)(artifactDir, "manifest.json"), JSON.stringify(manifest));
+  await (0, import_promises12.writeFile)((0, import_node_path12.join)(artifactDir, "manifest.json"), JSON.stringify(manifest));
   return manifest;
 }
 
 // runner/src/detect.ts
 var import_promises13 = require("node:fs/promises");
-var import_node_path12 = require("node:path");
+var import_node_path13 = require("node:path");
 async function exists(p) {
   try {
     await (0, import_promises13.access)(p);
@@ -27857,7 +27914,7 @@ async function exists(p) {
   }
 }
 async function detectInstall(repoDir, scripts = true) {
-  const has2 = (f) => exists((0, import_node_path12.join)(repoDir, f));
+  const has2 = (f) => exists((0, import_node_path13.join)(repoDir, f));
   const parts = [];
   if (await has2("package.json")) {
     const flag = scripts ? "" : " --ignore-scripts";
@@ -27882,12 +27939,12 @@ async function detectInstall(repoDir, scripts = true) {
 
 // runner/src/indexer.ts
 var import_promises14 = require("node:fs/promises");
-var import_node_path15 = require("node:path");
+var import_node_path16 = require("node:path");
 
 // runner/src/tools.ts
-var import_node_fs10 = require("node:fs");
-var import_node_os = require("node:os");
-var import_node_path13 = require("node:path");
+var import_node_fs11 = require("node:fs");
+var import_node_os2 = require("node:os");
+var import_node_path14 = require("node:path");
 
 // runner/src/env.ts
 var PASS_THROUGH = ["PATH", "LANG", "LC_ALL", "JAVA_HOME", "DOTNET_ROOT"];
@@ -27931,7 +27988,7 @@ function probe(cmd, args, pick2, fromStderr = false) {
         args,
         {
           cwd: "/",
-          env: childEnv((0, import_node_os.homedir)(), { GOTOOLCHAIN: "local" }),
+          env: childEnv((0, import_node_os2.homedir)(), { GOTOOLCHAIN: "local" }),
           timeout: 5e3,
           maxBuffer: 1 << 16,
           encoding: "utf8"
@@ -27950,24 +28007,24 @@ ${stderr}` : String(stdout);
 }
 function packageVersion(dir) {
   try {
-    const v = JSON.parse((0, import_node_fs10.readFileSync)((0, import_node_path13.join)(dir, "package.json"), "utf8")).version;
+    const v = JSON.parse((0, import_node_fs11.readFileSync)((0, import_node_path14.join)(dir, "package.json"), "utf8")).version;
     return typeof v === "string" ? v.slice(0, 40) : null;
   } catch {
     return null;
   }
 }
 function hasChromium() {
-  const home = (0, import_node_os.homedir)();
+  const home = (0, import_node_os2.homedir)();
   const dirs = [
     process.env.PLAYWRIGHT_BROWSERS_PATH,
-    (0, import_node_path13.join)(home, ".cache", "ms-playwright"),
-    (0, import_node_path13.join)(home, "Library", "Caches", "ms-playwright"),
-    process.env.LOCALAPPDATA ? (0, import_node_path13.join)(process.env.LOCALAPPDATA, "ms-playwright") : void 0
+    (0, import_node_path14.join)(home, ".cache", "ms-playwright"),
+    (0, import_node_path14.join)(home, "Library", "Caches", "ms-playwright"),
+    process.env.LOCALAPPDATA ? (0, import_node_path14.join)(process.env.LOCALAPPDATA, "ms-playwright") : void 0
   ];
   for (const dir of dirs) {
-    if (!dir || !(0, import_node_fs10.existsSync)(dir)) continue;
+    if (!dir || !(0, import_node_fs11.existsSync)(dir)) continue;
     try {
-      if ((0, import_node_fs10.readdirSync)(dir).some((n) => n.startsWith("chromium"))) return true;
+      if ((0, import_node_fs11.readdirSync)(dir).some((n) => n.startsWith("chromium"))) return true;
     } catch {
     }
   }
@@ -27975,8 +28032,8 @@ function hasChromium() {
 }
 async function probeTools(root) {
   const builtin = process.env.EVIDENCE_BUILTIN_PLAYWRIGHT;
-  const repoPw = (0, import_node_path13.join)(root, "node_modules", "@playwright", "test");
-  const builtinPw = builtin ? (0, import_node_path13.join)(builtin, "node_modules", "@playwright", "test") : null;
+  const repoPw = (0, import_node_path14.join)(root, "node_modules", "@playwright", "test");
+  const builtinPw = builtin ? (0, import_node_path14.join)(builtin, "node_modules", "@playwright", "test") : null;
   const [python, pytest, go, java, dotnet, ruby, php] = await Promise.all([
     probe("python3", ["--version"], /Python (\S+)/),
     probe("python3", ["-I", "-c", "import pytest; print(pytest.__version__)"], /^(\d\S*)/),
@@ -28248,7 +28305,7 @@ function readPlaywrightConfig(src) {
 }
 
 // runner/hooks/playwright-projects.ts
-var import_node_path14 = require("node:path");
+var import_node_path15 = require("node:path");
 var PROJECT_DIRECTIVE_RE = /^[ \t]*\/\/[ \t]*gitapprove-evidence-project:[ \t]*([^\n]*)$/m;
 function projectDirective(content) {
   const m = PROJECT_DIRECTIVE_RE.exec(content.split("\n").slice(0, 20).join("\n"));
@@ -28336,7 +28393,7 @@ function asList(p) {
   return list.filter((x) => typeof x === "string" || x instanceof RegExp);
 }
 function matchesAny(patterns, absFile) {
-  const file2 = absFile.split(import_node_path14.sep).join("/");
+  const file2 = absFile.split(import_node_path15.sep).join("/");
   for (const p of asList(patterns)) {
     if (p instanceof RegExp) {
       p.lastIndex = 0;
@@ -28350,12 +28407,12 @@ function patternText(p) {
   if (list.length === 0) return "none";
   return list.map((x) => x instanceof RegExp ? String(x) : JSON.stringify(x)).join(", ");
 }
-var toPosix = (p) => p.split(import_node_path14.sep).join("/");
+var toPosix = (p) => p.split(import_node_path15.sep).join("/");
 function matchers(config2, root) {
-  const abs = (f) => toPosix((0, import_node_path14.resolve)(root, f));
+  const abs = (f) => toPosix((0, import_node_path15.resolve)(root, f));
   const testDirOf = (p) => {
     const d = p.testDir ?? config2.testDir;
-    return typeof d === "string" ? (0, import_node_path14.isAbsolute)(d) ? d : (0, import_node_path14.resolve)(root, d) : root;
+    return typeof d === "string" ? (0, import_node_path15.isAbsolute)(d) ? d : (0, import_node_path15.resolve)(root, d) : root;
   };
   const matchOf = (p) => p.testMatch !== void 0 ? p.testMatch : config2.testMatch ?? DEFAULT_TEST_MATCH;
   const ignoreOf = (p) => p.testIgnore !== void 0 ? p.testIgnore : config2.testIgnore ?? [];
@@ -28444,7 +28501,7 @@ async function walk(root) {
       const r = rel ? `${rel}/${e.name}` : e.name;
       if (e.isDirectory()) {
         if (!SKIP_DIRS2.has(e.name) && !(e.name === "vendor" && skipVendor))
-          await visit2((0, import_node_path15.join)(dir, e.name), r);
+          await visit2((0, import_node_path16.join)(dir, e.name), r);
       } else if (e.isFile()) files.push(r);
     }
   }
@@ -28504,13 +28561,13 @@ function stripJsonComments(text) {
 }
 async function readAliases(root) {
   try {
-    const raw = await (0, import_promises14.readFile)((0, import_node_path15.join)(root, "tsconfig.json"), "utf8");
+    const raw = await (0, import_promises14.readFile)((0, import_node_path16.join)(root, "tsconfig.json"), "utf8");
     const cfg = JSON.parse(stripJsonComments(raw));
     const base2 = cfg.compilerOptions?.baseUrl ?? ".";
     const entries = [];
     for (const [pat, targets] of Object.entries(cfg.compilerOptions?.paths ?? {})) {
       if (!pat.endsWith("/*") || !targets[0]?.endsWith("/*")) continue;
-      entries.push([pat.slice(0, -1), import_node_path15.posix.normalize(import_node_path15.posix.join(base2, targets[0].slice(0, -1)))]);
+      entries.push([pat.slice(0, -1), import_node_path16.posix.normalize(import_node_path16.posix.join(base2, targets[0].slice(0, -1)))]);
     }
     entries.sort((a, b) => b[0].length - a[0].length);
     return { entries };
@@ -28518,13 +28575,13 @@ async function readAliases(root) {
     return { entries: [] };
   }
 }
-function resolveJs(from, spec, files, aliases) {
+function resolveJs(from, spec, files, aliases2) {
   let base2 = null;
-  if (spec.startsWith(".")) base2 = import_node_path15.posix.normalize(import_node_path15.posix.join(import_node_path15.posix.dirname(from), spec));
+  if (spec.startsWith(".")) base2 = import_node_path16.posix.normalize(import_node_path16.posix.join(import_node_path16.posix.dirname(from), spec));
   else {
-    for (const [prefix, dir] of aliases.entries) {
+    for (const [prefix, dir] of aliases2.entries) {
       if (spec.startsWith(prefix)) {
-        base2 = import_node_path15.posix.normalize(import_node_path15.posix.join(dir, spec.slice(prefix.length)));
+        base2 = import_node_path16.posix.normalize(import_node_path16.posix.join(dir, spec.slice(prefix.length)));
         break;
       }
     }
@@ -28534,22 +28591,22 @@ function resolveJs(from, spec, files, aliases) {
   const noExt = base2.replace(/\.(m|c)?js$/, "");
   if (noExt !== base2) for (const e of [".ts", ".tsx", ".mts", ".cts"]) candidates.push(noExt + e);
   for (const e of JS_EXT) candidates.push(base2 + e);
-  for (const e of JS_EXT) candidates.push(import_node_path15.posix.join(base2, "index" + e));
+  for (const e of JS_EXT) candidates.push(import_node_path16.posix.join(base2, "index" + e));
   return candidates.find((c) => files.has(c)) ?? null;
 }
 function resolvePy(from, spec, files) {
   const parts = spec.module ? spec.module.split(".") : [];
   const tryBase = (dir) => {
-    const p = import_node_path15.posix.join(dir, ...parts);
-    for (const c of [`${p}.py`, import_node_path15.posix.join(p, "__init__.py")]) if (files.has(c)) return c;
+    const p = import_node_path16.posix.join(dir, ...parts);
+    for (const c of [`${p}.py`, import_node_path16.posix.join(p, "__init__.py")]) if (files.has(c)) return c;
     return null;
   };
   if (spec.relative > 0) {
-    let dir = import_node_path15.posix.dirname(from);
-    for (let i = 1; i < spec.relative; i++) dir = import_node_path15.posix.dirname(dir);
+    let dir = import_node_path16.posix.dirname(from);
+    for (let i = 1; i < spec.relative; i++) dir = import_node_path16.posix.dirname(dir);
     return tryBase(dir === "." ? "" : dir);
   }
-  return tryBase("") ?? tryBase(import_node_path15.posix.dirname(from) === "." ? "" : import_node_path15.posix.dirname(from));
+  return tryBase("") ?? tryBase(import_node_path16.posix.dirname(from) === "." ? "" : import_node_path16.posix.dirname(from));
 }
 function classifyTest(file2, source, pkg) {
   const base2 = file2.split("/").pop() ?? file2;
@@ -28596,7 +28653,7 @@ function visitedPaths(source) {
 }
 async function packageHints(root) {
   try {
-    const pkg = JSON.parse(await (0, import_promises14.readFile)((0, import_node_path15.join)(root, "package.json"), "utf8"));
+    const pkg = JSON.parse(await (0, import_promises14.readFile)((0, import_node_path16.join)(root, "package.json"), "utf8"));
     const deps = { ...pkg.dependencies, ...pkg.devDependencies };
     return { jest: "jest" in deps, vitest: "vitest" in deps };
   } catch {
@@ -28643,7 +28700,7 @@ function importBindings(source) {
   }
   return out;
 }
-function routesInSource(file2, source, files, aliases) {
+function routesInSource(file2, source, files, aliases2) {
   const out = [];
   const fb = fileBasedRoute(file2);
   if (fb) out.push({ file: file2, route: fb });
@@ -28659,7 +28716,7 @@ function routesInSource(file2, source, files, aliases) {
   for (const m of source.matchAll(EXPRESS_RE)) {
     const handler = m[4]?.split(".")[0];
     const spec = handler ? bindings.get(handler) : void 0;
-    const target = spec ? resolveJs(file2, spec, files, aliases) : null;
+    const target = spec ? resolveJs(file2, spec, files, aliases2) : null;
     out.push({
       file: target ?? file2,
       route: m[3],
@@ -28686,7 +28743,7 @@ async function placeIndexedTests(root, configFile, tests, readSmall) {
   const read = src === null ? null : readPlaywrightConfig(src);
   if (!read) return null;
   const { config: config2, unknown: unknown2 } = read;
-  const rootDir = (0, import_node_path15.resolve)(root, (0, import_node_path15.dirname)(configFile));
+  const rootDir = (0, import_node_path16.resolve)(root, (0, import_node_path16.dirname)(configFile));
   const projects = config2.projects ?? [];
   const known = (name) => !unknown2.has(name) && !unknown2.has("");
   for (const t of tests) {
@@ -28708,7 +28765,7 @@ async function placeIndexedTests(root, configFile, tests, readSmall) {
 async function buildIndex(root) {
   const { files, truncated } = await walk(root);
   const fileSet = new Set(files);
-  const aliases = await readAliases(root);
+  const aliases2 = await readAliases(root);
   const pkg = await packageHints(root);
   const tests = [];
   const graph = {};
@@ -28716,9 +28773,9 @@ async function buildIndex(root) {
   let playwrightConfig = null;
   const readSmall = async (file2) => {
     try {
-      const s = await (0, import_promises14.stat)((0, import_node_path15.join)(root, file2));
+      const s = await (0, import_promises14.stat)((0, import_node_path16.join)(root, file2));
       if (!s.isFile() || s.size > MAX_PARSE_BYTES) return null;
-      return await (0, import_promises14.readFile)((0, import_node_path15.join)(root, file2), "utf8");
+      return await (0, import_promises14.readFile)((0, import_node_path16.join)(root, file2), "utf8");
     } catch {
       return null;
     }
@@ -28753,16 +28810,16 @@ async function buildIndex(root) {
     if (!isJs(file2) && !isPy(file2)) continue;
     let source;
     try {
-      const s = await (0, import_promises14.stat)((0, import_node_path15.join)(root, file2));
+      const s = await (0, import_promises14.stat)((0, import_node_path16.join)(root, file2));
       if (s.size > MAX_PARSE_BYTES) continue;
-      source = await (0, import_promises14.readFile)((0, import_node_path15.join)(root, file2), "utf8");
+      source = await (0, import_promises14.readFile)((0, import_node_path16.join)(root, file2), "utf8");
     } catch {
       continue;
     }
     const imports = /* @__PURE__ */ new Set();
     if (isJs(file2)) {
       for (const spec of jsSpecifiers(source)) {
-        const r = resolveJs(file2, spec, fileSet, aliases);
+        const r = resolveJs(file2, spec, fileSet, aliases2);
         if (r) imports.add(r);
       }
     } else {
@@ -28782,7 +28839,7 @@ async function buildIndex(root) {
       });
     } else {
       graph[file2] = [...imports].slice(0, 2e3);
-      routes.push(...routesInSource(file2, source, fileSet, aliases));
+      routes.push(...routesInSource(file2, source, fileSet, aliases2));
     }
   }
   const playwrightProjects = playwrightConfig ? await placeIndexedTests(root, playwrightConfig, tests, readSmall) : null;
@@ -28800,16 +28857,16 @@ async function buildIndex(root) {
 }
 
 // runner/src/run.ts
-var import_node_fs12 = require("node:fs");
+var import_node_fs13 = require("node:fs");
 var import_promises15 = require("node:fs/promises");
 var import_node_module2 = require("node:module");
-var import_node_os2 = require("node:os");
-var import_node_path17 = require("node:path");
+var import_node_os3 = require("node:os");
+var import_node_path18 = require("node:path");
 
 // runner/src/playwright-browsers.ts
-var import_node_fs11 = require("node:fs");
+var import_node_fs12 = require("node:fs");
 var import_node_module = require("node:module");
-var import_node_path16 = require("node:path");
+var import_node_path17 = require("node:path");
 function parseVersion(v) {
   const m = /^(\d+)\.(\d+)\.(\d+)/.exec(v ?? "");
   return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
@@ -28834,7 +28891,7 @@ function playwrightSupported(image) {
 var minorLine = (v) => `${v.split(".").slice(0, 2).join(".")}.x`;
 function builtinPlaywright(dir = process.env.EVIDENCE_BUILTIN_PLAYWRIGHT) {
   if (!dir) return null;
-  const pw = readRepoPlaywright((0, import_node_path16.join)(dir, "node_modules", "@playwright", "test", "cli.js"));
+  const pw = readRepoPlaywright((0, import_node_path17.join)(dir, "node_modules", "@playwright", "test", "cli.js"));
   return pw?.version ? pw : null;
 }
 function needsCommonJsWrapper(version2) {
@@ -28854,12 +28911,12 @@ function readRepoPlaywright(cli) {
   try {
     let version2 = null;
     try {
-      const pkg = JSON.parse((0, import_node_fs11.readFileSync)((0, import_node_path16.join)((0, import_node_path16.dirname)(cli), "package.json"), "utf8"));
+      const pkg = JSON.parse((0, import_node_fs12.readFileSync)((0, import_node_path17.join)((0, import_node_path17.dirname)(cli), "package.json"), "utf8"));
       version2 = typeof pkg.version === "string" ? pkg.version.slice(0, 40) : null;
     } catch {
     }
     const core = (0, import_node_module.createRequire)(cli).resolve("playwright-core/package.json");
-    const list = JSON.parse((0, import_node_fs11.readFileSync)((0, import_node_path16.join)((0, import_node_path16.dirname)(core), "browsers.json"), "utf8"));
+    const list = JSON.parse((0, import_node_fs12.readFileSync)((0, import_node_path17.join)((0, import_node_path17.dirname)(core), "browsers.json"), "utf8"));
     const rev = (name) => {
       const r = list.browsers?.find((b) => b.name === name)?.revision;
       return typeof r === "string" && /^[0-9]+$/.test(r) ? r : null;
@@ -28878,14 +28935,14 @@ var FFMPEG_EXE = process.platform === "darwin" ? "ffmpeg-mac" : process.platform
 function chromiumExecutable(dir) {
   let entries;
   try {
-    entries = (0, import_node_fs11.readdirSync)(dir);
+    entries = (0, import_node_fs12.readdirSync)(dir);
   } catch {
     return null;
   }
   for (const e of entries) {
-    const candidates = e.startsWith("chrome-linux") ? [(0, import_node_path16.join)(dir, e, "chrome")] : e.startsWith("chrome-mac") ? [
-      (0, import_node_path16.join)(dir, e, "Chromium.app", "Contents", "MacOS", "Chromium"),
-      (0, import_node_path16.join)(
+    const candidates = e.startsWith("chrome-linux") ? [(0, import_node_path17.join)(dir, e, "chrome")] : e.startsWith("chrome-mac") ? [
+      (0, import_node_path17.join)(dir, e, "Chromium.app", "Contents", "MacOS", "Chromium"),
+      (0, import_node_path17.join)(
         dir,
         e,
         "Google Chrome for Testing.app",
@@ -28894,33 +28951,33 @@ function chromiumExecutable(dir) {
         "Google Chrome for Testing"
       )
     ] : [];
-    for (const c of candidates) if ((0, import_node_fs11.existsSync)(c)) return c;
+    for (const c of candidates) if ((0, import_node_fs12.existsSync)(c)) return c;
   }
   return null;
 }
 function registryChromium(registry2) {
   let names;
   try {
-    names = (0, import_node_fs11.readdirSync)(registry2);
+    names = (0, import_node_fs12.readdirSync)(registry2);
   } catch {
     return null;
   }
   const revs = names.map((n) => /^chromium-(\d+)$/.exec(n)?.[1]).filter((r) => !!r).sort((a, b) => Number(b) - Number(a));
   for (const revision of revs) {
-    const path = chromiumExecutable((0, import_node_path16.join)(registry2, `chromium-${revision}`));
+    const path = chromiumExecutable((0, import_node_path17.join)(registry2, `chromium-${revision}`));
     if (path) return { revision, path };
   }
   return null;
 }
 function onPath(cmd) {
-  if ((0, import_node_path16.isAbsolute)(cmd)) return (0, import_node_fs11.existsSync)(cmd) ? cmd : null;
-  for (const dir of (process.env.PATH ?? "").split(import_node_path16.delimiter)) {
-    if (dir && (0, import_node_fs11.existsSync)((0, import_node_path16.join)(dir, cmd))) return (0, import_node_path16.join)(dir, cmd);
+  if ((0, import_node_path17.isAbsolute)(cmd)) return (0, import_node_fs12.existsSync)(cmd) ? cmd : null;
+  for (const dir of (process.env.PATH ?? "").split(import_node_path17.delimiter)) {
+    if (dir && (0, import_node_fs12.existsSync)((0, import_node_path17.join)(dir, cmd))) return (0, import_node_path17.join)(dir, cmd);
   }
   return null;
 }
 function planBrowsers(opts) {
-  const registry2 = opts.registry ?? (0, import_node_path16.join)(opts.home, ".cache", "ms-playwright");
+  const registry2 = opts.registry ?? (0, import_node_path17.join)(opts.home, ".cache", "ms-playwright");
   const pw = opts.cli ? readRepoPlaywright(opts.cli) : null;
   const plan = {
     playwright: pw,
@@ -28930,28 +28987,28 @@ function planBrowsers(opts) {
     notes: []
   };
   if (!pw) return plan;
-  const has2 = (name, rev) => !!rev && (0, import_node_fs11.existsSync)((0, import_node_path16.join)(registry2, `${name}-${rev}`));
+  const has2 = (name, rev) => !!rev && (0, import_node_fs12.existsSync)((0, import_node_path17.join)(registry2, `${name}-${rev}`));
   const ownChromium = has2("chromium", pw.chromium) && (!pw.headlessShell || has2("chromium_headless_shell", pw.headlessShell));
   let substitute = null;
   if (!ownChromium && !plan.chromiumPath) {
     substitute = registryChromium(registry2);
     if (substitute) plan.chromiumPath = substitute.path;
   }
-  const ownFfmpeg = !!pw.ffmpeg && (0, import_node_fs11.existsSync)((0, import_node_path16.join)(registry2, `ffmpeg-${pw.ffmpeg}`, FFMPEG_EXE));
+  const ownFfmpeg = !!pw.ffmpeg && (0, import_node_fs12.existsSync)((0, import_node_path17.join)(registry2, `ffmpeg-${pw.ffmpeg}`, FFMPEG_EXE));
   if (ownFfmpeg) plan.canRecord = true;
   else if (pw.ffmpeg) {
     const ffmpeg2 = onPath(opts.ffmpeg ?? "ffmpeg");
     if (ffmpeg2) {
       try {
-        (0, import_node_fs11.rmSync)(opts.overlayDir, { recursive: true, force: true });
-        (0, import_node_fs11.mkdirSync)(opts.overlayDir, { recursive: true, mode: 493 });
-        if ((0, import_node_fs11.existsSync)(registry2)) {
-          for (const name of (0, import_node_fs11.readdirSync)(registry2))
+        (0, import_node_fs12.rmSync)(opts.overlayDir, { recursive: true, force: true });
+        (0, import_node_fs12.mkdirSync)(opts.overlayDir, { recursive: true, mode: 493 });
+        if ((0, import_node_fs12.existsSync)(registry2)) {
+          for (const name of (0, import_node_fs12.readdirSync)(registry2))
             if (name !== `ffmpeg-${pw.ffmpeg}`)
-              (0, import_node_fs11.symlinkSync)((0, import_node_path16.join)(registry2, name), (0, import_node_path16.join)(opts.overlayDir, name));
+              (0, import_node_fs12.symlinkSync)((0, import_node_path17.join)(registry2, name), (0, import_node_path17.join)(opts.overlayDir, name));
         }
-        (0, import_node_fs11.mkdirSync)((0, import_node_path16.join)(opts.overlayDir, `ffmpeg-${pw.ffmpeg}`), { mode: 493 });
-        (0, import_node_fs11.symlinkSync)(ffmpeg2, (0, import_node_path16.join)(opts.overlayDir, `ffmpeg-${pw.ffmpeg}`, FFMPEG_EXE));
+        (0, import_node_fs12.mkdirSync)((0, import_node_path17.join)(opts.overlayDir, `ffmpeg-${pw.ffmpeg}`), { mode: 493 });
+        (0, import_node_fs12.symlinkSync)(ffmpeg2, (0, import_node_path17.join)(opts.overlayDir, `ffmpeg-${pw.ffmpeg}`, FFMPEG_EXE));
         plan.browsersPath = opts.overlayDir;
         plan.canRecord = true;
       } catch {
@@ -28995,7 +29052,7 @@ function execProcess(cmd, args, cwd, env, budgetMs, signal, logPath) {
       resolve5({ code: null, timedOut: false });
       return;
     }
-    const fd = logPath ? (0, import_node_fs12.openSync)(logPath, "a") : null;
+    const fd = logPath ? (0, import_node_fs13.openSync)(logPath, "a") : null;
     const child = spawnDropped(cmd, args, {
       cwd,
       env,
@@ -29006,7 +29063,7 @@ function execProcess(cmd, args, cwd, env, budgetMs, signal, logPath) {
     const closeFd = () => {
       if (fd === null || fdClosed) return;
       fdClosed = true;
-      (0, import_node_fs12.closeSync)(fd);
+      (0, import_node_fs13.closeSync)(fd);
     };
     child.on("close", closeFd);
     let timedOut = false;
@@ -29040,9 +29097,9 @@ function execProcess(cmd, args, cwd, env, budgetMs, signal, logPath) {
   });
 }
 async function note(ctx, where, reason) {
-  await (0, import_promises15.mkdir)((0, import_node_path17.join)(ctx.artifactDir, "raw"), { recursive: true });
+  await (0, import_promises15.mkdir)((0, import_node_path18.join)(ctx.artifactDir, "raw"), { recursive: true });
   await (0, import_promises15.writeFile)(
-    (0, import_node_path17.join)(ctx.artifactDir, "raw", "failures.ndjson"),
+    (0, import_node_path18.join)(ctx.artifactDir, "raw", "failures.ndjson"),
     JSON.stringify({ where: where.slice(0, 200), reason: reason.slice(0, 500) }) + "\n",
     { flag: "a" }
   );
@@ -29056,16 +29113,16 @@ async function readJsonTolerant(path) {
   }
 }
 async function preparePlaywright(ctx, configFile, opts = {}) {
-  const dir = (0, import_node_path17.join)(ctx.repoDir, ".evidence");
+  const dir = (0, import_node_path18.join)(ctx.repoDir, ".evidence");
   await (0, import_promises15.mkdir)(dir, { recursive: true });
-  await (0, import_promises15.copyFile)((0, import_node_path17.join)(ctx.hooksDir, "playwright-shim.ts"), (0, import_node_path17.join)(dir, "playwright-shim.ts"));
-  await (0, import_promises15.copyFile)((0, import_node_path17.join)(ctx.hooksDir, "playwright-projects.ts"), (0, import_node_path17.join)(dir, "playwright-projects.ts"));
+  await (0, import_promises15.copyFile)((0, import_node_path18.join)(ctx.hooksDir, "playwright-shim.ts"), (0, import_node_path18.join)(dir, "playwright-shim.ts"));
+  await (0, import_promises15.copyFile)((0, import_node_path18.join)(ctx.hooksDir, "playwright-projects.ts"), (0, import_node_path18.join)(dir, "playwright-projects.ts"));
   const reporter = opts.commonJs ? "log-reporter.ts" : "log-reporter.mjs";
-  await (0, import_promises15.copyFile)((0, import_node_path17.join)(ctx.hooksDir, "log-reporter.mjs"), (0, import_node_path17.join)(dir, reporter));
-  await (0, import_promises15.copyFile)((0, import_node_path17.join)(ctx.hooksDir, "evidence-stubs.cjs"), (0, import_node_path17.join)(dir, "evidence-stubs.cjs"));
-  await (0, import_promises15.copyFile)((0, import_node_path17.join)(ctx.hooksDir, "evidence-setup.cjs"), (0, import_node_path17.join)(dir, "evidence-setup.cjs"));
-  await (0, import_promises15.copyFile)((0, import_node_path17.join)(ctx.hooksDir, "state-snapshot.cjs"), (0, import_node_path17.join)(dir, "state-snapshot.cjs"));
-  const existing = await readJsonTolerant((0, import_node_path17.join)(ctx.repoDir, "tsconfig.json"));
+  await (0, import_promises15.copyFile)((0, import_node_path18.join)(ctx.hooksDir, "log-reporter.mjs"), (0, import_node_path18.join)(dir, reporter));
+  await (0, import_promises15.copyFile)((0, import_node_path18.join)(ctx.hooksDir, "evidence-stubs.cjs"), (0, import_node_path18.join)(dir, "evidence-stubs.cjs"));
+  await (0, import_promises15.copyFile)((0, import_node_path18.join)(ctx.hooksDir, "evidence-setup.cjs"), (0, import_node_path18.join)(dir, "evidence-setup.cjs"));
+  await (0, import_promises15.copyFile)((0, import_node_path18.join)(ctx.hooksDir, "state-snapshot.cjs"), (0, import_node_path18.join)(dir, "state-snapshot.cjs"));
+  const existing = await readJsonTolerant((0, import_node_path18.join)(ctx.repoDir, "tsconfig.json"));
   const repoOptions = existing?.compilerOptions ?? {};
   const tsconfig = {
     ...existing ? { extends: "./tsconfig.json" } : {},
@@ -29079,7 +29136,7 @@ async function preparePlaywright(ctx, configFile, opts = {}) {
       }
     }
   };
-  await (0, import_promises15.writeFile)((0, import_node_path17.join)(ctx.repoDir, "tsconfig.evidence.json"), JSON.stringify(tsconfig, null, 2));
+  await (0, import_promises15.writeFile)((0, import_node_path18.join)(ctx.repoDir, "tsconfig.evidence.json"), JSON.stringify(tsconfig, null, 2));
   const wrapperName = opts.commonJs ? WRAPPER_TS : WRAPPER_MJS;
   const wrapper = `import * as imported from ${JSON.stringify("./" + configFile)};
 // A namespace import: Playwright 1.53 to 1.60 compile the .ts helper to CommonJS in a CommonJS
@@ -29139,7 +29196,7 @@ export default {
   projects: base.projects?.map((p) => ({ ...p, use: useFor(p.use) })),
 };
 `;
-  await (0, import_promises15.writeFile)((0, import_node_path17.join)(ctx.repoDir, wrapperName), wrapper);
+  await (0, import_promises15.writeFile)((0, import_node_path18.join)(ctx.repoDir, wrapperName), wrapper);
   return wrapperName;
 }
 var WRAPPER_MJS = "playwright.evidence.config.mjs";
@@ -29147,7 +29204,7 @@ var WRAPPER_TS = "playwright.evidence.config.ts";
 var BUILTIN_CONFIG = "playwright.evidence.base.mjs";
 async function writeBuiltinConfig(ctx) {
   await (0, import_promises15.writeFile)(
-    (0, import_node_path17.join)(ctx.repoDir, BUILTIN_CONFIG),
+    (0, import_node_path18.join)(ctx.repoDir, BUILTIN_CONFIG),
     `export default { testDir: ".", testMatch: /gitapprove[-_.]?evidence/i, testIgnore: ["**/node_modules/**"] };
 `
   );
@@ -29160,7 +29217,7 @@ function reportedFiles(json2, repoDir) {
   const walk2 = (list) => {
     for (const s of list ?? []) {
       for (const spec of s.specs ?? [])
-        if (typeof spec.file === "string") out.add(repoRelative(repoDir, (0, import_node_path17.join)(rootDir, spec.file)));
+        if (typeof spec.file === "string") out.add(repoRelative(repoDir, (0, import_node_path18.join)(rootDir, spec.file)));
       walk2(s.suites);
     }
   };
@@ -29197,46 +29254,46 @@ async function uncollectedNotes(repoDir, resultsPath, assignPath, files) {
   return out;
 }
 async function cleanupPlaywright(ctx) {
-  await (0, import_promises15.rm)((0, import_node_path17.join)(ctx.repoDir, BUILTIN_CONFIG), { force: true });
-  await (0, import_promises15.rm)((0, import_node_path17.join)(ctx.repoDir, ".evidence"), { recursive: true, force: true });
-  await (0, import_promises15.rm)((0, import_node_path17.join)(ctx.repoDir, "tsconfig.evidence.json"), { force: true });
-  await (0, import_promises15.rm)((0, import_node_path17.join)(ctx.repoDir, WRAPPER_MJS), { force: true });
-  await (0, import_promises15.rm)((0, import_node_path17.join)(ctx.repoDir, WRAPPER_TS), { force: true });
+  await (0, import_promises15.rm)((0, import_node_path18.join)(ctx.repoDir, BUILTIN_CONFIG), { force: true });
+  await (0, import_promises15.rm)((0, import_node_path18.join)(ctx.repoDir, ".evidence"), { recursive: true, force: true });
+  await (0, import_promises15.rm)((0, import_node_path18.join)(ctx.repoDir, "tsconfig.evidence.json"), { force: true });
+  await (0, import_promises15.rm)((0, import_node_path18.join)(ctx.repoDir, WRAPPER_MJS), { force: true });
+  await (0, import_promises15.rm)((0, import_node_path18.join)(ctx.repoDir, WRAPPER_TS), { force: true });
 }
 function playwrightCli(repoDir) {
   try {
-    return (0, import_node_module2.createRequire)((0, import_node_path17.join)(repoDir, "package.json")).resolve("@playwright/test/cli");
+    return (0, import_node_module2.createRequire)((0, import_node_path18.join)(repoDir, "package.json")).resolve("@playwright/test/cli");
   } catch {
     const builtin = process.env.EVIDENCE_BUILTIN_PLAYWRIGHT;
     if (!builtin) return null;
     try {
-      return (0, import_node_module2.createRequire)((0, import_node_path17.join)(builtin, "package.json")).resolve("@playwright/test/cli");
+      return (0, import_node_module2.createRequire)((0, import_node_path18.join)(builtin, "package.json")).resolve("@playwright/test/cli");
     } catch {
       return null;
     }
   }
 }
 function hostBrowsersPath() {
-  const dir = process.platform === "darwin" ? (0, import_node_path17.join)((0, import_node_os2.homedir)(), "Library", "Caches", "ms-playwright") : process.platform === "linux" ? (0, import_node_path17.join)((0, import_node_os2.homedir)(), ".cache", "ms-playwright") : null;
-  return dir && (0, import_node_fs12.existsSync)(dir) ? dir : null;
+  const dir = process.platform === "darwin" ? (0, import_node_path18.join)((0, import_node_os3.homedir)(), "Library", "Caches", "ms-playwright") : process.platform === "linux" ? (0, import_node_path18.join)((0, import_node_os3.homedir)(), ".cache", "ms-playwright") : null;
+  return dir && (0, import_node_fs13.existsSync)(dir) ? dir : null;
 }
 function importRewriteEnv(repoDir) {
-  const own2 = (0, import_node_path17.join)(repoDir, ".evidence");
+  const own2 = (0, import_node_path18.join)(repoDir, ".evidence");
   return {
-    EVIDENCE_PW_IMPORTS_SCOPE: repoDir + import_node_path17.sep,
+    EVIDENCE_PW_IMPORTS_SCOPE: repoDir + import_node_path18.sep,
     EVIDENCE_PW_IMPORTS: JSON.stringify({
-      "@playwright/test": (0, import_node_path17.join)(own2, "playwright-shim.ts"),
-      "gitapprove-evidence/stubs": (0, import_node_path17.join)(own2, "evidence-stubs.cjs"),
-      "gitapprove-evidence/setup": (0, import_node_path17.join)(own2, "evidence-setup.cjs")
+      "@playwright/test": (0, import_node_path18.join)(own2, "playwright-shim.ts"),
+      "gitapprove-evidence/stubs": (0, import_node_path18.join)(own2, "evidence-stubs.cjs"),
+      "gitapprove-evidence/setup": (0, import_node_path18.join)(own2, "evidence-setup.cjs")
     }),
-    EVIDENCE_PW_IMPORTS_OWN: own2 + import_node_path17.sep
+    EVIDENCE_PW_IMPORTS_OWN: own2 + import_node_path18.sep
   };
 }
 function loadsAsEsm(repoDir, configFile, files) {
   if (configFile && /\.m[jt]s$/.test(configFile)) return true;
   if (files.some((f) => /\.m[jt]s$/.test(f))) return true;
   try {
-    const pkg = JSON.parse((0, import_node_fs12.readFileSync)((0, import_node_path17.join)(repoDir, "package.json"), "utf8"));
+    const pkg = JSON.parse((0, import_node_fs13.readFileSync)((0, import_node_path18.join)(repoDir, "package.json"), "utf8"));
     return pkg.type === "module";
   } catch {
     return false;
@@ -29244,26 +29301,26 @@ function loadsAsEsm(repoDir, configFile, files) {
 }
 function packageCli(repoDir, pkg, bin) {
   try {
-    const req = (0, import_node_module2.createRequire)((0, import_node_path17.join)(repoDir, "package.json"));
+    const req = (0, import_node_module2.createRequire)((0, import_node_path18.join)(repoDir, "package.json"));
     let manifestPath = null;
     try {
       manifestPath = req.resolve(`${pkg}/package.json`);
     } catch {
-      let dir = (0, import_node_path17.dirname)(req.resolve(pkg));
-      for (let i = 0; i < 8 && !manifestPath; i++, dir = (0, import_node_path17.dirname)(dir)) {
+      let dir = (0, import_node_path18.dirname)(req.resolve(pkg));
+      for (let i = 0; i < 8 && !manifestPath; i++, dir = (0, import_node_path18.dirname)(dir)) {
         try {
-          const m2 = JSON.parse((0, import_node_fs12.readFileSync)((0, import_node_path17.join)(dir, "package.json"), "utf8"));
-          if (m2.name === pkg) manifestPath = (0, import_node_path17.join)(dir, "package.json");
+          const m2 = JSON.parse((0, import_node_fs13.readFileSync)((0, import_node_path18.join)(dir, "package.json"), "utf8"));
+          if (m2.name === pkg) manifestPath = (0, import_node_path18.join)(dir, "package.json");
         } catch {
         }
       }
     }
     if (!manifestPath) return null;
-    const m = JSON.parse((0, import_node_fs12.readFileSync)(manifestPath, "utf8"));
+    const m = JSON.parse((0, import_node_fs13.readFileSync)(manifestPath, "utf8"));
     const rel = typeof m.bin === "string" ? m.bin : m.bin?.[bin];
     if (!rel) return null;
-    const cli = (0, import_node_path17.join)((0, import_node_path17.dirname)(manifestPath), rel);
-    return (0, import_node_fs12.existsSync)(cli) ? cli : null;
+    const cli = (0, import_node_path18.join)((0, import_node_path18.dirname)(manifestPath), rel);
+    return (0, import_node_fs13.existsSync)(cli) ? cli : null;
   } catch {
     return null;
   }
@@ -29280,11 +29337,11 @@ async function runTests(ctx, index, req, signal) {
     if (!t) summary.skipped.push({ file: file2, reason: "not in the index" });
     else wanted.push({ file: file2, framework: t.framework });
   }
-  await (0, import_promises15.mkdir)((0, import_node_path17.join)(ctx.artifactDir, "raw"), { recursive: true });
+  await (0, import_promises15.mkdir)((0, import_node_path18.join)(ctx.artifactDir, "raw"), { recursive: true });
   await (0, import_promises15.mkdir)(ctx.homeDir, { recursive: true });
-  const raw = (0, import_node_path17.join)(ctx.artifactDir, "raw");
+  const raw = (0, import_node_path18.join)(ctx.artifactDir, "raw");
   const rec = await CommandRecorder.start(
-    ctx.commandLogDir ?? (0, import_node_path17.join)((0, import_node_path17.dirname)(ctx.artifactDir), "commands")
+    ctx.commandLogDir ?? (0, import_node_path18.join)((0, import_node_path18.dirname)(ctx.artifactDir), "commands")
   );
   const exec = async (cmd, args, cwd, env, budgetMs, sig, logPath) => {
     if (sig.aborted) return { code: null, timedOut: false };
@@ -29306,8 +29363,8 @@ async function runTests(ctx, index, req, signal) {
   };
   const deadline = Date.now() + req.timeoutMs;
   const left = () => deadline - Date.now();
-  const stateDir = (0, import_node_path17.join)(ctx.homeDir, ".gitapprove-state");
-  const stateHook = (0, import_node_path17.join)(ctx.hooksDir, "state-snapshot.cjs");
+  const stateDir = (0, import_node_path18.join)(ctx.homeDir, ".gitapprove-state");
+  const stateHook = (0, import_node_path18.join)(ctx.hooksDir, "state-snapshot.cjs");
   const restricted = new Set(req.withoutSecretEnv ?? []);
   const vars = req.env ?? [];
   const safeVars = restricted.size > 0 ? vars.filter((v) => !v.secret) : vars;
@@ -29318,18 +29375,18 @@ async function runTests(ctx, index, req, signal) {
     SSL_CERT_FILE: GATEWAY_CA,
     CURL_CA_BUNDLE: GATEWAY_CA
   } : env;
-  const browsersPath = process.env.PLAYWRIGHT_BROWSERS_PATH ?? ((0, import_node_fs12.existsSync)((0, import_node_path17.join)(ctx.homeDir, "browsers")) ? (0, import_node_path17.join)(ctx.homeDir, "browsers") : null) ?? hostBrowsersPath();
+  const browsersPath = process.env.PLAYWRIGHT_BROWSERS_PATH ?? ((0, import_node_fs13.existsSync)((0, import_node_path18.join)(ctx.homeDir, "browsers")) ? (0, import_node_path18.join)(ctx.homeDir, "browsers") : null) ?? hostBrowsersPath();
   let browsers = null;
   const chromiumPath = () => browsers?.chromiumPath ?? process.env.EVIDENCE_CHROMIUM_PATH ?? null;
   const testBrowsersPath = () => browsers?.browsersPath ?? browsersPath;
   const terminalLog = (extra) => {
     const file2 = extra.EVIDENCE_TEST_FILE;
     if (!file2 || extra.EVIDENCE_PERF_RUN) return {};
-    return { EVIDENCE_TERMINAL_LOG: (0, import_node_path17.join)(raw, `terminal-${terminalHash(file2)}.ndjson`) };
+    return { EVIDENCE_TERMINAL_LOG: (0, import_node_path18.join)(raw, `terminal-${terminalHash(file2)}.ndjson`) };
   };
   const stubsByFile = /* @__PURE__ */ new Map();
   for (const w of wanted) {
-    const st = stubsOf(await (0, import_promises15.readFile)((0, import_node_path17.join)(ctx.repoDir, w.file), "utf8").catch(() => ""));
+    const st = stubsOf(await (0, import_promises15.readFile)((0, import_node_path18.join)(ctx.repoDir, w.file), "utf8").catch(() => ""));
     if (st.length) stubsByFile.set(w.file, st);
   }
   const stubVars = (stubs, files) => {
@@ -29362,7 +29419,7 @@ async function runTests(ctx, index, req, signal) {
           // JSON line per request here to report its own query counts (runner/README.md,
           // "App-reported query counts"). Phase 1 never sets it, so an instrumented
           // application stays inert there.
-          .../^[1-9][0-9]*$/.test(extra.EVIDENCE_PERF_RUN ?? "") ? { EVIDENCE_QUERY_LOG: (0, import_node_path17.join)(raw, `perf-app-${extra.EVIDENCE_PERF_RUN}.ndjson`) } : {},
+          .../^[1-9][0-9]*$/.test(extra.EVIDENCE_PERF_RUN ?? "") ? { EVIDENCE_QUERY_LOG: (0, import_node_path18.join)(raw, `perf-app-${extra.EVIDENCE_PERF_RUN}.ndjson`) } : {},
           // A Chromium in place of the one the repository's Playwright names: a local session's
           // own, or the registry's when the repository's revision is not installed (planBrowsers).
           ...chromiumPath() ? { EVIDENCE_CHROMIUM_PATH: chromiumPath() } : {},
@@ -29398,7 +29455,7 @@ async function runTests(ctx, index, req, signal) {
     cli: playwrightCli(ctx.repoDir),
     registry: browsersPath,
     home: ctx.homeDir,
-    overlayDir: (0, import_node_path17.join)(ctx.homeDir, ".evidence-browsers"),
+    overlayDir: (0, import_node_path18.join)(ctx.homeDir, ".evidence-browsers"),
     chromiumPath: process.env.EVIDENCE_CHROMIUM_PATH ?? null,
     ffmpeg: process.env.EVIDENCE_FFMPEG ?? null
   }) : null;
@@ -29428,7 +29485,7 @@ async function runTests(ctx, index, req, signal) {
   const scripts = await Promise.all(
     pw.map(async (w) => ({
       file: w.file,
-      projects: projectDirective(await (0, import_promises15.readFile)((0, import_node_path17.join)(ctx.repoDir, w.file), "utf8").catch(() => ""))
+      projects: projectDirective(await (0, import_promises15.readFile)((0, import_node_path18.join)(ctx.repoDir, w.file), "utf8").catch(() => ""))
     }))
   );
   const groupsByKey = /* @__PURE__ */ new Map();
@@ -29469,26 +29526,26 @@ async function runTests(ctx, index, req, signal) {
       const record2 = canRecord && run3 === 0;
       const sfx = group.suffix;
       const jsonName = run3 === 0 ? `pw-results${sfx}.json` : `perf-pw-results-${run3}${sfx}.json`;
-      const pwLog = (0, import_node_path17.join)(raw, run3 === 0 ? `pw-run${sfx}.log` : `perf-pw-run-${run3}${sfx}.log`);
-      const assignPath = (0, import_node_path17.join)(
+      const pwLog = (0, import_node_path18.join)(raw, run3 === 0 ? `pw-run${sfx}.log` : `perf-pw-run-${run3}${sfx}.log`);
+      const assignPath = (0, import_node_path18.join)(
         raw,
         run3 === 0 ? `pw-assign${sfx}.json` : `perf-pw-assign-${run3}${sfx}.json`
       );
       await resetState();
-      const stateRun = (0, import_node_path17.join)(stateDir, `pw-${ctx.stateRuns = (ctx.stateRuns ?? 0) + 1}`);
+      const stateRun = (0, import_node_path18.join)(stateDir, `pw-${ctx.stateRuns = (ctx.stateRuns ?? 0) + 1}`);
       const r = await exec(
         process.execPath,
         [cli, "test", "-c", wrapper, ...group.files.map((w) => w.file)],
         ctx.repoDir,
         base2(
           {
-            EVIDENCE_PW_JSON: (0, import_node_path17.join)(raw, jsonName),
+            EVIDENCE_PW_JSON: (0, import_node_path18.join)(raw, jsonName),
             EVIDENCE_PW_SCRIPTS: JSON.stringify(scripts.filter((x) => groupFiles.has(x.file))),
             // A script's `request` fixture calls the app through Node's http module in the worker:
             // the HTTP hook records those exchanges under the running test's file (the shim sets it).
             NODE_OPTIONS: [
-              `--require ${(0, import_node_path17.join)(ctx.hooksDir, "node-http.cjs")}`,
-              ...rewriteImports ? [`--require ${(0, import_node_path17.join)(ctx.hooksDir, "playwright-resolve.cjs")}`] : []
+              `--require ${nodeOptionsArg((0, import_node_path18.join)(ctx.hooksDir, "node-http.cjs"))}`,
+              ...rewriteImports ? [`--require ${nodeOptionsArg((0, import_node_path18.join)(ctx.hooksDir, "playwright-resolve.cjs"))}`] : []
             ].join(" "),
             EVIDENCE_HTTP_TEST_GLOBAL: "1",
             EVIDENCE_PW_ASSIGN: assignPath,
@@ -29503,7 +29560,7 @@ async function runTests(ctx, index, req, signal) {
         signal,
         pwLog
       );
-      if (run3 === 0 && r.code !== 0 && !(0, import_node_fs12.existsSync)((0, import_node_path17.join)(raw, jsonName))) {
+      if (run3 === 0 && r.code !== 0 && !(0, import_node_fs13.existsSync)((0, import_node_path18.join)(raw, jsonName))) {
         const tail2 = await (0, import_promises15.readFile)(pwLog, "utf8").catch(() => "");
         await note(
           ctx,
@@ -29514,7 +29571,7 @@ async function runTests(ctx, index, req, signal) {
       if (run3 === 0 && !r.timedOut)
         for (const n of await uncollectedNotes(
           ctx.repoDir,
-          (0, import_node_path17.join)(raw, jsonName),
+          (0, import_node_path18.join)(raw, jsonName),
           assignPath,
           group.files.map((w) => w.file)
         ))
@@ -29526,13 +29583,13 @@ async function runTests(ctx, index, req, signal) {
     }
   };
   const runNode = (w, n, run3) => {
-    const out = (0, import_node_path17.join)(raw, run3 === 0 ? `junit-node-${n}.xml` : `perf-junit-node-${run3}-${n}.xml`);
+    const out = (0, import_node_path18.join)(raw, run3 === 0 ? `junit-node-${n}.xml` : `perf-junit-node-${run3}-${n}.xml`);
     return exec(
       process.execPath,
       ["--test", "--test-reporter=junit", `--test-reporter-destination=${out}`, w.file],
       ctx.repoDir,
       base2({
-        NODE_OPTIONS: `--require ${(0, import_node_path17.join)(ctx.hooksDir, "node-http.cjs")}`,
+        NODE_OPTIONS: `--require ${nodeOptionsArg((0, import_node_path18.join)(ctx.hooksDir, "node-http.cjs"))}`,
         EVIDENCE_TEST_FILE: w.file,
         ...run3 > 0 ? { EVIDENCE_PERF_RUN: String(run3) } : {}
       }),
@@ -29540,14 +29597,21 @@ async function runTests(ctx, index, req, signal) {
       signal
     );
   };
-  const runPytest = (w, n, run3) => {
-    const out = (0, import_node_path17.join)(raw, run3 === 0 ? `junit-py-${n}.xml` : `perf-junit-py-${run3}-${n}.xml`);
+  const runPytest = async (w, n, run3) => {
+    const out = (0, import_node_path18.join)(raw, run3 === 0 ? `junit-py-${n}.xml` : `perf-junit-py-${run3}-${n}.xml`);
+    const hooks2 = carriablePath(ctx.hooksDir, PATH_LIST_BAD);
+    if (!hooks2 && run3 === 0)
+      await note(
+        ctx,
+        w.file,
+        `FAILED to enable HTTP capture for the tests in this file: the hooks path holds a '${import_node_path18.delimiter}', which PYTHONPATH cannot carry, and no link to it could be made in the temporary directory. The tests ran WITHOUT HTTP capture.`
+      );
     return exec(
       ctx.pythonBin ?? process.env.EVIDENCE_PYTHON ?? "python3",
       ["-m", "pytest", "-q", "-p", "no:cacheprovider", `--junitxml=${out}`, w.file],
       ctx.repoDir,
       base2({
-        PYTHONPATH: `${ctx.hooksDir}:${ctx.repoDir}`,
+        PYTHONPATH: [hooks2, ctx.repoDir].filter(Boolean).join(import_node_path18.delimiter),
         EVIDENCE_TEST_FILE: w.file,
         ...run3 > 0 ? { EVIDENCE_PERF_RUN: String(run3) } : {}
       }),
@@ -29560,7 +29624,7 @@ async function runTests(ctx, index, req, signal) {
     let p = vitestExcludes.get(w.file);
     if (!p) {
       p = (async () => {
-        const log2 = (0, import_node_path17.join)(raw, `vitest-list-${vitestExcludes.size}.log`);
+        const log2 = (0, import_node_path18.join)(raw, `vitest-list-${vitestExcludes.size}.log`);
         const r = await exec(
           process.execPath,
           [cli, "list", w.file, "--filesOnly", "--json"],
@@ -29575,10 +29639,10 @@ async function runTests(ctx, index, req, signal) {
         const b = text.lastIndexOf("]");
         try {
           if (r.code !== 0 || a < 0 || b < a) return null;
-          const files = JSON.parse(text.slice(a, b + 1)).map((x) => typeof x.file === "string" ? (0, import_node_path17.relative)(ctx.repoDir, x.file) : "").filter(Boolean);
-          const wantedAbs = (0, import_node_path17.resolve)(ctx.repoDir, w.file);
-          if (!files.some((f) => (0, import_node_path17.resolve)(ctx.repoDir, f) === wantedAbs)) return null;
-          return files.filter((f) => (0, import_node_path17.resolve)(ctx.repoDir, f) !== wantedAbs).slice(0, 200);
+          const files = JSON.parse(text.slice(a, b + 1)).map((x) => typeof x.file === "string" ? (0, import_node_path18.relative)(ctx.repoDir, x.file) : "").filter(Boolean);
+          const wantedAbs = (0, import_node_path18.resolve)(ctx.repoDir, w.file);
+          if (!files.some((f) => (0, import_node_path18.resolve)(ctx.repoDir, f) === wantedAbs)) return null;
+          return files.filter((f) => (0, import_node_path18.resolve)(ctx.repoDir, f) !== wantedAbs).slice(0, 200);
         } catch {
           return null;
         }
@@ -29587,9 +29651,9 @@ async function runTests(ctx, index, req, signal) {
     }
     return p;
   };
-  const globEscape = (f) => f.split(import_node_path17.sep).join("/").replace(/[\\*?[\]{}()!+@]/g, "\\$&");
+  const globEscape = (f) => f.split(import_node_path18.sep).join("/").replace(/[\\*?[\]{}()!+@]/g, "\\$&");
   const runVitest = async (cli, w, n, run3) => {
-    const out = (0, import_node_path17.join)(
+    const out = (0, import_node_path18.join)(
       raw,
       run3 === 0 ? `junit-vitest-${n}.xml` : `perf-junit-vitest-${run3}-${n}.xml`
     );
@@ -29614,17 +29678,17 @@ async function runTests(ctx, index, req, signal) {
       ],
       ctx.repoDir,
       base2({
-        NODE_OPTIONS: `--require ${(0, import_node_path17.join)(ctx.hooksDir, "node-http.cjs")}`,
+        NODE_OPTIONS: `--require ${nodeOptionsArg((0, import_node_path18.join)(ctx.hooksDir, "node-http.cjs"))}`,
         EVIDENCE_TEST_FILE: w.file,
         ...run3 > 0 ? { EVIDENCE_PERF_RUN: String(run3) } : {}
       }),
       left(),
       signal,
-      (0, import_node_path17.join)(raw, run3 === 0 ? `vitest-run-${n}.log` : `perf-vitest-run-${run3}-${n}.log`)
+      (0, import_node_path18.join)(raw, run3 === 0 ? `vitest-run-${n}.log` : `perf-vitest-run-${run3}-${n}.log`)
     );
   };
   const runJest = (cli, w, n, run3) => {
-    const out = (0, import_node_path17.join)(raw, run3 === 0 ? `jest-${n}.json` : `perf-jest-${run3}-${n}.json`);
+    const out = (0, import_node_path18.join)(raw, run3 === 0 ? `jest-${n}.json` : `perf-jest-${run3}-${n}.json`);
     return exec(
       process.execPath,
       [
@@ -29643,13 +29707,13 @@ async function runTests(ctx, index, req, signal) {
       ],
       ctx.repoDir,
       base2({
-        NODE_OPTIONS: `--require ${(0, import_node_path17.join)(ctx.hooksDir, "node-http.cjs")}`,
+        NODE_OPTIONS: `--require ${nodeOptionsArg((0, import_node_path18.join)(ctx.hooksDir, "node-http.cjs"))}`,
         EVIDENCE_TEST_FILE: w.file,
         ...run3 > 0 ? { EVIDENCE_PERF_RUN: String(run3) } : {}
       }),
       left(),
       signal,
-      (0, import_node_path17.join)(raw, run3 === 0 ? `jest-run-${n}.log` : `perf-jest-run-${run3}-${n}.log`)
+      (0, import_node_path18.join)(raw, run3 === 0 ? `jest-run-${n}.log` : `perf-jest-run-${run3}-${n}.log`)
     );
   };
   const setup = typeof req.setup === "string" && req.setup.length > 0 ? req.setup : null;
@@ -29666,7 +29730,7 @@ async function runTests(ctx, index, req, signal) {
           base2({}),
           left(),
           signal,
-          (0, import_node_path17.join)((0, import_node_path17.dirname)(ctx.artifactDir), "setup.log")
+          (0, import_node_path18.join)((0, import_node_path18.dirname)(ctx.artifactDir), "setup.log")
         )
       );
       await killStragglers();
@@ -29681,7 +29745,7 @@ async function runTests(ctx, index, req, signal) {
     const done = ctx.setupDone;
     if (done.code !== 0) {
       const reason = done.timedOut ? "the setup command ran out of time" : `the setup command failed (exit ${done.code ?? "none"})`;
-      const tail2 = await (0, import_promises15.readFile)((0, import_node_path17.join)((0, import_node_path17.dirname)(ctx.artifactDir), "setup.log"), "utf8").catch(
+      const tail2 = await (0, import_promises15.readFile)((0, import_node_path18.join)((0, import_node_path18.dirname)(ctx.artifactDir), "setup.log"), "utf8").catch(
         () => ""
       );
       await note(ctx, "setup", `${reason}: ${tail2.slice(-600)}`);
@@ -29691,7 +29755,7 @@ async function runTests(ctx, index, req, signal) {
     }
   }
   const stateCommand = async (cmd) => {
-    const log2 = (0, import_node_path17.join)((0, import_node_path17.dirname)(ctx.artifactDir), `state-${cmd}.log`);
+    const log2 = (0, import_node_path18.join)((0, import_node_path18.dirname)(ctx.artifactDir), `state-${cmd}.log`);
     await (0, import_promises15.rm)(log2, { force: true });
     const r = await execProcess(
       process.execPath,
@@ -29709,7 +29773,7 @@ async function runTests(ctx, index, req, signal) {
       return { error: `exit ${r.code}${r.timedOut ? ", timed out" : ""}: ${out.slice(-300)}` };
     }
   };
-  if (wanted.length > 0 && ctx.stateSnapshot === void 0 && (0, import_node_fs12.existsSync)(stateHook)) {
+  if (wanted.length > 0 && ctx.stateSnapshot === void 0 && (0, import_node_fs13.existsSync)(stateHook)) {
     const m = await stateCommand("snapshot");
     const files = Array.isArray(m.files) ? m.files.length : 0;
     const notes = (Array.isArray(m.notes) ? m.notes : []).map((n) => String(n).slice(0, 300));
@@ -29736,7 +29800,7 @@ async function runTests(ctx, index, req, signal) {
         phase1Ms.set("playwright", Date.now() - started);
         if (!ctx.startupReported) {
           const first = Number(
-            await (0, import_promises15.readFile)((0, import_node_path17.join)(raw, "pw-first-test.txt"), "utf8").catch(() => "")
+            await (0, import_promises15.readFile)((0, import_node_path18.join)(raw, "pw-first-test.txt"), "utf8").catch(() => "")
           );
           if (Number.isFinite(first) && first >= started && first <= Date.now()) {
             summary.startupMs = first - started;
@@ -29806,9 +29870,9 @@ async function runTests(ctx, index, req, signal) {
       phase1Ms.set(`${name}:${w.file}`, Date.now() - started);
       if (r.timedOut) summary.timedOut = true;
       summary.ran.push(w);
-      const result = (0, import_node_path17.join)(raw, name === "vitest" ? `junit-vitest-${n}.xml` : `jest-${n}.json`);
-      if (r.code !== 0 && !(0, import_node_fs12.existsSync)(result)) {
-        const tail2 = await (0, import_promises15.readFile)((0, import_node_path17.join)(raw, `${name}-run-${n}.log`), "utf8").catch(() => "");
+      const result = (0, import_node_path18.join)(raw, name === "vitest" ? `junit-vitest-${n}.xml` : `jest-${n}.json`);
+      if (r.code !== 0 && !(0, import_node_fs13.existsSync)(result)) {
+        const tail2 = await (0, import_promises15.readFile)((0, import_node_path18.join)(raw, `${name}-run-${n}.log`), "utf8").catch(() => "");
         await note(
           ctx,
           w.file,
@@ -29879,7 +29943,7 @@ async function runTests(ctx, index, req, signal) {
       const check2 = async (r) => {
         if (!r?.timedOut || killed) return;
         killed = true;
-        await (0, import_promises15.writeFile)((0, import_node_path17.join)(raw, `perf-incomplete-${run3}`), "");
+        await (0, import_promises15.writeFile)((0, import_node_path18.join)(raw, `perf-incomplete-${run3}`), "");
         await note(
           ctx,
           "performance",
@@ -29944,7 +30008,7 @@ async function runTests(ctx, index, req, signal) {
 }
 
 // actions/evidence/src/actions.ts
-var import_node_fs13 = require("node:fs");
+var import_node_fs14 = require("node:fs");
 var import_node_crypto2 = require("node:crypto");
 function input2(name, fallback = "") {
   const v = process.env[`INPUT_${name.replace(/ /g, "_").toUpperCase()}`];
@@ -29979,7 +30043,7 @@ function setOutput(name, value) {
   const file2 = process.env.GITHUB_OUTPUT;
   if (!file2) return;
   const delim = `ghadelim_${(0, import_node_crypto2.randomUUID)()}`;
-  (0, import_node_fs13.appendFileSync)(file2, `${name}<<${delim}
+  (0, import_node_fs14.appendFileSync)(file2, `${name}<<${delim}
 ${value}
 ${delim}
 `);
@@ -29987,7 +30051,7 @@ ${delim}
 function appendSummary(markdown) {
   const file2 = process.env.GITHUB_STEP_SUMMARY;
   if (!file2) return;
-  (0, import_node_fs13.appendFileSync)(file2, markdown.endsWith("\n") ? markdown : `${markdown}
+  (0, import_node_fs14.appendFileSync)(file2, markdown.endsWith("\n") ? markdown : `${markdown}
 `);
 }
 var ActionError = class extends Error {
@@ -30128,12 +30192,12 @@ async function removeWorktree(repoTop, dir) {
 }
 
 // actions/evidence/src/main.ts
-var ACTION_VERSION = "1.0.0";
+var ACTION_VERSION = "1.0.1";
 var PRODUCTION_URL = "https://gitapprove.com";
 function hooksDir() {
   if (process.env.GITAPPROVE_EVIDENCE_HOOKS_DIR) return process.env.GITAPPROVE_EVIDENCE_HOOKS_DIR;
   if (true)
-    return (0, import_node_path18.join)(__dirname, "runner", "hooks");
+    return (0, import_node_path19.join)(__dirname, "runner", "hooks");
   return (0, import_node_url3.fileURLToPath)(new URL("../../../runner/hooks", __gitapprove_import_meta_url));
 }
 function readEvent(text) {
@@ -30234,7 +30298,7 @@ async function readArtifacts(dir, budget, notes, side) {
   let dropped2 = 0;
   for (const name of names) {
     if (name.endsWith(".webm")) continue;
-    const p = (0, import_node_path18.join)(dir, name);
+    const p = (0, import_node_path19.join)(dir, name);
     const s = await (0, import_promises16.stat)(p).catch(() => null);
     if (!s?.isFile()) continue;
     if (files.length >= budget.maxFiles || s.size > budget.maxFileBytes || s.size > budget.left) {
@@ -30249,7 +30313,7 @@ async function readArtifacts(dir, budget, notes, side) {
   return files;
 }
 async function resultsSide(dir, limits, budget, notes, side, durationMs) {
-  const manifest = await (0, import_promises16.readFile)((0, import_node_path18.join)(dir, "manifest.json"), "utf8").catch(() => null);
+  const manifest = await (0, import_promises16.readFile)((0, import_node_path19.join)(dir, "manifest.json"), "utf8").catch(() => null);
   const names = (await (0, import_promises16.readdir)(dir).catch(() => [])).sort();
   const artifacts = [];
   let dropped2 = 0;
@@ -30257,7 +30321,7 @@ async function resultsSide(dir, limits, budget, notes, side, durationMs) {
   for (const name of names) {
     if (name === "manifest.json") continue;
     if (RUN_LOG_FILE_RE.test(name)) continue;
-    const p = (0, import_node_path18.join)(dir, name);
+    const p = (0, import_node_path19.join)(dir, name);
     const s = await (0, import_promises16.stat)(p).catch(() => null);
     if (!s?.isFile()) continue;
     const max = name.endsWith(".webm") || name.endsWith(".txt") ? limits.maxArtifactBytes : limits.maxFileBytes;
@@ -30298,7 +30362,7 @@ async function fileHashes(path, size) {
   let part = (0, import_node_crypto3.createHash)("sha256");
   let inPart = 0;
   let index = 0;
-  for await (const chunk of (0, import_node_fs14.createReadStream)(path, { highWaterMark: 1024 * 1024 })) {
+  for await (const chunk of (0, import_node_fs15.createReadStream)(path, { highWaterMark: 1024 * 1024 })) {
     let buf = chunk;
     whole.update(buf);
     while (index < parts.length && buf.length > 0) {
@@ -30373,14 +30437,14 @@ async function uploadAll(tickets, paths) {
   return out;
 }
 async function runSide(side, repoDir, index, files, plan, env, work, pythonBin, opts = {}) {
-  const artifactDir = (0, import_node_path18.join)(work, `artifacts-${opts.tag ?? side}`);
+  const artifactDir = (0, import_node_path19.join)(work, `artifacts-${opts.tag ?? side}`);
   await (0, import_promises16.rm)(artifactDir, { recursive: true, force: true });
   await (0, import_promises16.mkdir)(artifactDir, { recursive: true });
   const ctx = {
     repoDir,
     artifactDir,
     // The job's own home: its caches (browsers, Go modules, NuGet, Maven) are there.
-    homeDir: (0, import_node_os3.homedir)(),
+    homeDir: (0, import_node_os4.homedir)(),
     hooksDir: hooksDir(),
     pythonBin
   };
@@ -30477,11 +30541,11 @@ async function main() {
       throw new ActionError("the url input must be https", "config");
     const audience = input2("audience", url2);
     const workspace = process.env.GITHUB_WORKSPACE ?? process.cwd();
-    const repoDir = await (0, import_promises16.realpath)((0, import_node_path18.resolve)(workspace, input2("working-directory", ".")));
+    const repoDir = await (0, import_promises16.realpath)((0, import_node_path19.resolve)(workspace, input2("working-directory", ".")));
     repoTop = await toplevel(repoDir);
-    const sub = (0, import_node_path18.relative)(repoTop, repoDir);
-    work = await (0, import_promises16.mkdtemp)((0, import_node_path18.join)(process.env.RUNNER_TEMP ?? (0, import_node_os3.tmpdir)(), "gitapprove-evidence-"));
-    await (0, import_promises16.rm)((0, import_node_path18.join)((0, import_node_os3.homedir)(), ".evidence-install"), { recursive: true, force: true });
+    const sub = (0, import_node_path19.relative)(repoTop, repoDir);
+    work = await (0, import_promises16.mkdtemp)((0, import_node_path19.join)(process.env.RUNNER_TEMP ?? (0, import_node_os4.tmpdir)(), "gitapprove-evidence-"));
+    await (0, import_promises16.rm)((0, import_node_path19.join)((0, import_node_os4.homedir)(), ".evidence-install"), { recursive: true, force: true });
     const checkout = await checkoutKind(repoDir, pr.headSha);
     log.group("Indexing the checkout");
     const index = await buildIndex(repoDir);
@@ -30524,11 +30588,11 @@ async function main() {
     const prepareBase = () => baseReady ??= (async () => {
       log.group(`Preparing the base revision ${plan.baseSha.slice(0, 12)}`);
       try {
-        const baseTop = (0, import_node_path18.join)(work, "base");
+        const baseTop = (0, import_node_path19.join)(work, "base");
         await addWorktree(repoTop, plan.baseSha, baseTop);
         baseDir = baseTop;
-        const baseRepo = (0, import_node_path18.join)(baseTop, sub);
-        if (!(0, import_node_fs14.existsSync)(baseRepo))
+        const baseRepo = (0, import_node_path19.join)(baseTop, sub);
+        if (!(0, import_node_fs15.existsSync)(baseRepo))
           throw new ActionError(`${sub || "."} does not exist at the base revision`, "config");
         const setup = input2("base-setup", "auto");
         const command = setup === "none" ? null : setup === "auto" ? await detectInstall(baseRepo, true) : setup;
@@ -30547,8 +30611,8 @@ async function main() {
               "config"
             );
         }
-        const py = (0, import_node_path18.join)(baseRepo, ".evidence-venv", "bin", "python");
-        return { baseRepo, py: (0, import_node_fs14.existsSync)(py) ? py : null };
+        const py = (0, import_node_path19.join)(baseRepo, ".evidence-venv", "bin", "python");
+        return { baseRepo, py: (0, import_node_fs15.existsSync)(py) ? py : null };
       } finally {
         log.endGroup();
       }
@@ -30680,7 +30744,7 @@ async function main() {
       log.info("GitApprove's agent kept no capture scripts.");
       head = await runSide("head", repoDir, index, [], plan, env, work, null);
     }
-    const emptyDir = (0, import_node_path18.join)(work, "empty");
+    const emptyDir = (0, import_node_path19.join)(work, "empty");
     await (0, import_promises16.mkdir)(emptyDir, { recursive: true });
     const runBudget = { left: plan.limits.maxRunUploadBytes };
     const headSide = await resultsSide(
@@ -30701,7 +30765,7 @@ async function main() {
       base: baseSide?.body ?? null,
       baseError: acceptedPaths.length === 0 ? null : baseError,
       notes,
-      runner: { os: (0, import_node_os3.platform)(), arch: (0, import_node_os3.arch)() }
+      runner: { os: (0, import_node_os4.platform)(), arch: (0, import_node_os4.arch)() }
     };
     log.group("Uploading the results to GitApprove");
     const tickets = await call(

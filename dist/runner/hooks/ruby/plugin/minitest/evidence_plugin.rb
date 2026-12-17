@@ -1,7 +1,8 @@
 # frozen_string_literal: true
 
-# A Minitest plugin (Minitest.load_plugins finds every minitest/*_plugin.rb on the load
-# path; the runner puts this directory on RUBYLIB) that appends one JSON line per test
+# A Minitest plugin (the runner puts this directory on RUBYLIB; Minitest 5's
+# Minitest.load_plugins finds every minitest/*_plugin.rb on the load path, and on Minitest 6,
+# where plugins are opt-in, runner/hooks/ruby/gitapprove_evidence_http.rb loads it with Minitest.load) that appends one JSON line per test
 # result to the file named by EVIDENCE_MINITEST_RESULTS. The runner turns the lines into
 # JUnit XML (runner/src/lang/ruby.ts). Appending as the tests finish keeps the results of
 # a run that crashes part way. Without the variable it does nothing, and it never raises
@@ -56,6 +57,9 @@ module Minitest
   def self.plugin_evidence_init(_options)
     path = ENV["EVIDENCE_MINITEST_RESULTS"]
     return if path.nil? || path.empty?
+
+    # One reporter per run even if the plugin was registered twice (each would write every line).
+    return if reporter.reporters.any? { |r| r.is_a?(GitApproveEvidenceReporter) }
 
     reporter << GitApproveEvidenceReporter.new(path)
   rescue StandardError

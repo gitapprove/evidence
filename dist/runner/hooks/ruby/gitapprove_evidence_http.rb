@@ -4,7 +4,7 @@
 # Net::HTTP (which Net::HTTP.get/post, Faraday's net_http adapter, HTTParty and
 # RestClient all use), for backend evidence. The Ruby counterpart of
 # runner/hooks/node-http.cjs: same record formats, same rules (docs/evidence-performance-plan.md
-# sections 4, 5 and 17). Loaded with RUBYOPT=-r<this file>. It never raises into the
+# sections 4, 5 and 17). Loaded with RUBYOPT=-rgitapprove_evidence_http, its directory on RUBYLIB. It never raises into the
 # test: a failure inside the hook is written to failures.ndjson (perf-failures-<run>.ndjson
 # in a repetition) and the call proceeds unchanged. Credentials are never recorded:
 # only whether an Authorization or Cookie header was present.
@@ -326,15 +326,24 @@ module GitApproveEvidence
     !path.nil? && !path.empty?
   end
 
-  # Minitest 6 no longer calls Minitest.load_plugins itself, so the evidence plugin (found through
-  # RUBYLIB) would never register. Call it once, right after the first require of a minitest file.
-  # Minitest 5 calls it again when it runs and returns early, since the extensions are then set.
+  # Minitest 6 no longer loads plugins itself (plugin loading is opt-in), so the evidence plugin
+  # (minitest/evidence_plugin.rb on RUBYLIB) would never register. Load that one plugin by name,
+  # once, right after the first require of a minitest file. Minitest 5 still autoloads every
+  # plugin when it runs, so it is left alone there: loading them early as well would register
+  # each plugin twice (and record every result twice). Not Minitest.load_plugins on 6 either:
+  # that would also load every other plugin on the load path, which the project did not opt in to.
   def self.load_minitest_plugins
     return if @minitest_plugins_loaded
-    return unless defined?(::Minitest) && ::Minitest.respond_to?(:load_plugins)
+    return unless defined?(::Minitest::AbstractReporter) && defined?(::Minitest::VERSION)
 
     @minitest_plugins_loaded = true
-    ::Minitest.load_plugins
+    return if ::Minitest::VERSION.to_s.split(".").first.to_i < 6
+    return unless ::Minitest.respond_to?(:load) && ::Minitest.respond_to?(:extensions)
+    return if ::Minitest.extensions.map(&:to_s).include?("evidence")
+
+    ::Minitest.load(:evidence)
+  rescue StandardError, LoadError => e
+    note("minitest-plugin", e)
   end
 
   # Net::HTTP may already be loaded (the test process loaded it before this file did): patch now.
@@ -344,18 +353,24 @@ module GitApproveEvidence
     load_minitest_plugins if loaded && minitest_results? && path.to_s.start_with?("minitest")
   end
 
-  # Kernel#require is private on every object and public on Kernel itself: two modules.
-  module RequireWatch
-    def require(path)
-      loaded = super
-      GitApproveEvidence.after_require(path, loaded)
-      loaded
-    end
-  end
+  # Wraps Kernel#require (private on every object) and Kernel.require (public on Kernel itself) by
+  # aliasing, the way RubyGems and Ruby 4's bundled_gems.rb wrap it, not with Module#prepend:
+  # bundled_gems.rb (under `bundle exec`) aliases whatever `require` is at that point, and calling
+  # an alias of a prepended method's `super` raises NoMethodError, so `bundle exec rspec` failed to
+  # load at all on Ruby 4.
+  def self.watch_requires
+    [::Kernel.singleton_class, ::Kernel].each do |k|
+      next if k.method_defined?(:gitapprove_evidence_require, false) ||
+              k.private_method_defined?(:gitapprove_evidence_require, false)
 
-  module RequireWatchPrivate
-    include RequireWatch
-    private :require
+      k.send(:alias_method, :gitapprove_evidence_require, :require)
+      k.send(:define_method, :require) do |path|
+        loaded = gitapprove_evidence_require(path)
+        GitApproveEvidence.after_require(path, loaded)
+        loaded
+      end
+      k.send(:private, :require, :gitapprove_evidence_require) if k.equal?(::Kernel)
+    end
   end
 end
 
@@ -363,8 +378,7 @@ if GitApproveEvidence.enabled?
   begin
     GitApproveEvidence.install if defined?(::Net::HTTP)
     if !defined?(::Net::HTTP) || GitApproveEvidence.minitest_results?
-      Kernel.prepend(GitApproveEvidence::RequireWatchPrivate)
-      Kernel.singleton_class.prepend(GitApproveEvidence::RequireWatch)
+      GitApproveEvidence.watch_requires
     end
   rescue StandardError => e
     GitApproveEvidence.note("load", e)
