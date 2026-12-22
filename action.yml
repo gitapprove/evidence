@@ -13,11 +13,11 @@
 #       steps:
 #         - uses: actions/checkout@v5
 #         - run: docker compose up -d && npm ci && npm run db:seed
-#         - uses: GitApprove/evidence@v1
+#         - uses: GitApprove/evidence@v2
 #
 # Authentication is the job's GitHub Actions OIDC token (no API key). The
 # organization must turn on "Accept evidence from GitHub Actions" in GitApprove
-# (Team → Evidence). Never use this action in a pull_request_target workflow:
+# (Organization → Evidence). Never use this action in a pull_request_target workflow:
 # it refuses to run there.
 name: GitApprove evidence
 description: Run GitApprove's capture scripts for the pull request in this job (your own tests are read as reference, never run) and send screenshots, request/response captures and timings to the GitApprove review.
@@ -43,7 +43,7 @@ inputs:
     required: false
     default: "30"
   base-setup:
-    description: 'How to prepare the base revision, which is checked out in a separate worktree: "auto" (default) runs the install command detected from lockfiles (npm ci, pnpm install, pip install -r requirements.txt, go mod download, ...), "none" runs nothing, anything else is a shell command run in the base worktree.'
+    description: 'How to prepare the base revision, which is checked out in a separate worktree: "auto" (default) runs the install command detected from lockfiles (npm ci, pnpm install, pip install -r requirements.txt, go mod download, ...), "none" runs nothing, anything else is a shell command run in the base worktree. It runs under the same environment withholding as the capture scripts: GitHub''s credentials and command files never reach it (in any case), secret-env names are left out (matched in any case), hard-reserved code-loading names (NODE_OPTIONS, LD_PRELOAD, JAVA_OPTS, PYTHONBREAKPOINT, RUSTC_WRAPPER, DOCKER_HOST, KUBECONFIG, GIT_ASKPASS, and NPM_CONFIG_* other than the basics below, in any case) are left out, and credential-looking names (in any case or spelling, `api_token` and `clientSecret` included; a dummy/short placeholder value passes) and values carrying a credential are left out unless named in pass-env, which reaches this command too. Runner basics an install needs stay (PATH, HOME, locale, toolchain names and paths such as CC/CXX, CARGO_*, PIP_* and MAVEN_*, proxy/CA names, and the package cache/registry basics PIP_INDEX_URL, PIP_EXTRA_INDEX_URL and NPM_CONFIG_CACHE/NPM_CONFIG_REGISTRY/NPM_CONFIG_PREFIX); a registry or proxy value carrying a credential is left out by default and declared through with pass-env.'
     required: false
     default: auto
   base-setup-timeout-minutes:
@@ -51,7 +51,11 @@ inputs:
     required: false
     default: "10"
   secret-env:
-    description: Names of environment variables whose values are taken out of everything uploaded (space, comma or newline separated). Names containing TOKEN, SECRET, PASSWORD, KEY (as a word, as in SIGNING_KEY), CREDENTIAL, PRIVATE or AUTH are always treated this way.
+    description: "Names of environment variables withheld from capture scripts and taken out of everything uploaded (space, comma or newline separated; matched to the job's names in any case, and a name that cannot be honored is logged). By default that already happens for credential-looking names — the same classifier as for a credential assignment inside a value, so joined spellings such as SIGNINGKEY, SESSIONCOOKIE, RECOVERYCODE, WEBHOOK_URL and SESSIONID count, while ordinary configuration such as COOKIE_DOMAIN, SESSION_TIMEOUT, MFA_ENABLED, JWT_ISSUER, SIGNING_ALGORITHM and SERVICE_ACCOUNT_EMAIL passes — and for any value carrying a credential (a password or token inside a URL or a connection string, a credential assignment, a bare issuer-shaped token, an Authorization value)."
+    required: false
+    default: ""
+  pass-env:
+    description: "Names of job environment variables capture scripts and the base-setup command may see even though they would be withheld by default (space, comma or newline separated; matched in any case, and a name that cannot be honored is logged). Capture scripts get the job's environment by default, minus GitHub's credentials, hard-reserved code-loading names, secret-looking names, secret-env names and values carrying a credential; toolchain and proxy/CA names (CC/CXX, CARGO_*, PIP_*, MAVEN_*, HTTP_PROXY) and dummy/short placeholder values (REQUIRE_AUTH=true, API_KEY=test) pass by default. Listing a name here passes it anyway (say DATABASE_URL for a test database, or an authenticated proxy or private registry the base setup needs); its credential part is still redacted from everything uploaded (the whole value only for an opaque credential-named variable, and a dummy/short placeholder is not redacted), while an ordinary variable listed here is not redacted. The declaration reaches the base-setup command too. GitHub's own credentials and command files never pass, hard-reserved code-loading names never pass either, and secret-env wins over pass-env."
     required: false
     default: ""
   authored-tests:

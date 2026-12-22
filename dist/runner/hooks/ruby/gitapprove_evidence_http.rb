@@ -19,6 +19,16 @@
 # socket, no Net::HTTP), and requests whose body is a stream (Net::HTTP form data,
 # body_stream): those are recorded without a request body.
 #
+# Declared host stubs (lib/evidence/authoring/stubs.ts): EVIDENCE_STUB_HOSTS maps outbound
+# hosts to loopback ports. A Net::HTTP call to one of those hosts (http or https, so
+# Faraday's net_http adapter, HTTParty and RestClient too) goes to plain HTTP on 127.0.0.1
+# at that port instead, where the capture script serves a fake, keeping the Host header, as
+# in the Node hook. Each redirected call is written to stubs-<pid>.ndjson in phase 1. A call
+# to a host outside loopback that fails, redirected or not, is written to
+# egress-<pid>.ndjson in phase 1 (host, port, method, path without the query, the error),
+# so the authoring agent is told what its run could not reach; the call itself is unchanged.
+# A client that bypasses Net::HTTP (a raw socket, a native extension) is not redirected.
+#
 # This file requires nothing. Bundler refuses a Gemfile whose gems conflict with a
 # default gem (json, uri, net-http, ...) that was already activated before it ran, and
 # this file is loaded before Bundler. Net::HTTP is therefore patched once the
@@ -36,6 +46,11 @@ module GitApproveEvidence
   MUTEX = Mutex.new
   @seq = 0
   @installed = false
+  # Caps on stub-hit and blocked-call records. Set here, on the module the methods below run
+  # on: an instance variable set inside `class << self` belongs to the singleton class, so
+  # the methods would read nil.
+  @stub_count = 0
+  @blocked_count = 0
 
   class << self
     attr_reader :installed
@@ -86,6 +101,7 @@ module GitApproveEvidence
       when Float then val.finite? ? format("%.3f", val).sub(/\.?0+\z/, "") : "null"
       when String then jstr(val)
       when Hash then "{" + val.map { |k, v| "#{jstr(k.to_s)}:#{jval(v)}" }.join(",") + "}"
+      when Array then "[" + val.map { |v| jval(v) }.join(",") + "]"
       else jstr(val.to_s)
       end
     end
@@ -103,8 +119,42 @@ module GitApproveEvidence
       end
     end
 
+
+    # An error's message can carry the whole URL it failed on (userinfo, query,
+    # fragment: a token in any of them). Records keep the stable class and a
+    # sanitized message: URLs lose userinfo, query and fragment, a bare
+    # query/fragment and a credential assignment are dropped/redacted. Applied
+    # centrally where records are written (blocked, note).
+    def sanitize_error_text(text)
+      s = text.to_s.dup
+      s = s.gsub(%r{\b([a-z][a-z0-9+.-]*:)?//([^\s"'<>()\[\]{}]+)}i) do
+        scheme = Regexp.last_match(1).to_s
+        rest = Regexp.last_match(2)
+        trail = rest[/[.,;:]+\z/].to_s
+        rest = rest[0, rest.length - trail.length] unless trail.empty?
+        authority, sep, path = rest.partition("/")
+        host = authority.split("@").last.to_s.split(/[?#]/).first.to_s
+        path = sep.empty? ? "" : path.split(/[?#]/).first.to_s
+        "#{scheme}//#{host}#{sep}#{path}#{trail}"
+      end
+      s = s.gsub(%r{[^\s/@:"']+:[^\s/@:"']+@}, "")
+      s = s.gsub(/\?[^\s"'<>()\[\]{}]+/, "")
+      s = s.gsub(/#[^\s"'<>()\[\]{}]*=[^\s"'<>()\[\]{}]*/, "")
+      s = s.gsub(/\b(bearer|basic)\s+[^\s,;]+/i, '\1 <redacted>')
+      s.gsub(/\b(access[_-]?token|api[_-]?key|auth|authorization|cookie|credential|password|passwd|private[_-]?key|secret|session|token)(\s*[:=]\s*)[^\s,;&]+/i,
+             '\1\2<redacted>')
+    rescue StandardError
+      "failed"
+    end
+
+    def error_text(err)
+      "#{err.class}: #{sanitize_error_text(err.message)}"
+    rescue StandardError
+      "failed"
+    end
+
     def note(where, err)
-      reason = (err.respond_to?(:message) ? err.message : err).to_s[0, 400]
+      reason = sanitize_error_text(err.respond_to?(:message) ? err.message : err)[0, 400]
       append(failures_name, jval({ "where" => where, "reason" => reason }))
     rescue StandardError
       nil
@@ -179,6 +229,75 @@ module GitApproveEvidence
       { "count" => count[0].to_i, "timeMs" => ok ? time[0].to_f.round : nil }
     rescue StandardError
       nil
+    end
+
+    # Declared hosts, parsed by hand (this file requires nothing, not even json).
+    STUB_HOSTS = begin
+      hosts = {}
+      (ENV["EVIDENCE_STUB_HOSTS"] || "").scan(/"([a-z0-9.-]{1,253})"\s*:\s*(\d{4,5})/i) do |host, port|
+        hosts[host.downcase.sub(/\.+\z/, "")] = port.to_i if port.to_i.between?(1024, 65_535)
+      end
+      hosts
+    rescue StandardError
+      {}
+    end
+    STUB_FILES = begin
+      (ENV["EVIDENCE_STUB_FILES"] || "").scan(/"([^"\\]{1,500})"/).flatten.first(20)
+    rescue StandardError
+      []
+    end
+    def stub_port(host)
+      return nil if STUB_HOSTS.empty?
+
+      STUB_HOSTS[host.to_s.downcase.sub(/\.+\z/, "")]
+    end
+
+    def stub_hit(host, scheme, method, path)
+      return unless PERF_RUN.empty? && enabled?
+
+      MUTEX.synchronize do
+        return if @stub_count >= 1000
+
+        @stub_count += 1
+      end
+      append("stubs-#{Process.pid}.ndjson", jval({
+        "kind" => "host", "files" => STUB_FILES, "pattern" => host, "hits" => 1,
+        "urls" => ["#{method.to_s.upcase[0, 16]} #{scheme}://#{host}#{path.to_s.split("?").first.to_s[0, 250]}"]
+      }))
+    rescue StandardError => e
+      note("stub-hosts", e)
+    end
+
+    def blocked(host, port, scheme, method, path, error)
+      return unless PERF_RUN.empty? && enabled?
+      return if loopback?(host)
+
+      MUTEX.synchronize do
+        return if @blocked_count >= 500
+
+        @blocked_count += 1
+      end
+      append("egress-#{Process.pid}.ndjson", jval({
+        "source" => "ruby", "process" => process_label, "host" => host.to_s.downcase[0, 253],
+        "port" => (port || (scheme == "https" ? 443 : 80)).to_i, "protocol" => scheme,
+        "method" => method.to_s.upcase[0, 16], "path" => path.to_s.split("?").first.to_s[0, 300],
+        "error" => sanitize_error_text(error)[0, 200], "testFile" => TEST_FILE
+      }))
+    rescue StandardError => e
+      note("egress", e)
+    end
+
+    def process_label
+      argv = ARGV.map(&:to_s)
+      if TEST_FILE != "unknown" && (argv.any? { |a| a.end_with?(TEST_FILE) } || argv.join(" ").match?(/rspec|minitest|rails/))
+        return "capture script"
+      end
+
+      first = $PROGRAM_NAME.to_s
+      shown = File.basename(first)
+      "app server (ruby #{shown.empty? ? "?" : shown})"[0, 120]
+    rescue StandardError
+      "a Ruby process"
     end
 
     def next_seq
@@ -288,16 +407,64 @@ module GitApproveEvidence
 
       t0 = GitApproveEvidence.now_ms
       unless started?
+        # A declared host is rewritten before Net::HTTP connects (and before it decides on
+        # TLS or a proxy), so the connection goes to the script's fake on loopback.
+        stub = instance_variable_get(:@__evidence_stub)
+        begin
+          fake_port = GitApproveEvidence.stub_port(address)
+          if fake_port && !GitApproveEvidence.loopback?(address)
+            stub = __evidence_rewrite(fake_port)
+            req["host"] = stub[0] unless req["host"]
+            Thread.current[:gitapprove_evidence_stub] = stub
+            GitApproveEvidence.stub_hit(stub[0], stub[1], req.method, req.path)
+          elsif stub
+            # The connection was rewritten by an earlier request on this object.
+            req["host"] = stub[0] unless req["host"]
+            Thread.current[:gitapprove_evidence_stub] = stub
+            GitApproveEvidence.stub_hit(stub[0], stub[1], req.method, req.path)
+          end
+        rescue StandardError => e
+          GitApproveEvidence.note("stub-hosts", e)
+        end
         # Net::HTTP connects and calls #request again: that call records, with this start time.
         begin
           Thread.current[:gitapprove_evidence_t0] = t0
           return super
+        rescue StandardError => e
+          if stub
+            GitApproveEvidence.blocked(stub[0], stub[1] == "https" ? 443 : 80, stub[1],
+                                        req.method, req.path, GitApproveEvidence.error_text(e))
+          elsif !GitApproveEvidence.loopback?(address)
+            GitApproveEvidence.blocked(address, self.port, use_ssl? ? "https" : "http",
+                                        req.method, req.path, GitApproveEvidence.error_text(e))
+          end
+          raise
         ensure
           Thread.current[:gitapprove_evidence_t0] = nil
+          Thread.current[:gitapprove_evidence_stub] = nil if stub
         end
       end
       t0 = Thread.current[:gitapprove_evidence_t0] || t0
-      watched = GitApproveEvidence.loopback?(address)
+      stub = Thread.current[:gitapprove_evidence_stub] || instance_variable_get(:@__evidence_stub)
+      if stub && Thread.current[:gitapprove_evidence_t0].nil?
+        # A request on an already-started, already-rewritten connection.
+        req["host"] = stub[0] unless req["host"]
+        GitApproveEvidence.stub_hit(stub[0], stub[1], req.method, req.path)
+        if instance_variable_get(:@__evidence_pending)
+          # Started for a declared host (#connect below): connect to the fake now, so a dead
+          # fake is recorded with this request's method and path.
+          instance_variable_set(:@__evidence_pending, false)
+          begin
+            connect
+          rescue StandardError => e
+            instance_variable_set(:@started, false)
+            GitApproveEvidence.blocked(stub[0], stub[1] == "https" ? 443 : 80, stub[1],
+                                        req.method, req.path, GitApproveEvidence.error_text(e))
+            raise
+          end
+        end
+      end
+      watched = stub.nil? && GitApproveEvidence.loopback?(address)
       blk = block
       if watched && block
         blk = proc do |res|
@@ -305,7 +472,23 @@ module GitApproveEvidence
           block.call(res)
         end
       end
-      res = super(req, body, &blk)
+      begin
+        res = super(req, body, &blk)
+      rescue StandardError => e
+        # The outer (not-started) call records a failure; this inner one only re-raises, so
+        # a failure is recorded once. A request on an already-started connection has no
+        # outer call: record it here.
+        if Thread.current[:gitapprove_evidence_t0].nil?
+          if stub
+            GitApproveEvidence.blocked(stub[0], stub[1] == "https" ? 443 : 80, stub[1],
+                                        req.method, req.path, GitApproveEvidence.error_text(e))
+          elsif !GitApproveEvidence.loopback?(address)
+            GitApproveEvidence.blocked(address, self.port, use_ssl? ? "https" : "http",
+                                        req.method, req.path, GitApproveEvidence.error_text(e))
+          end
+        end
+        raise
+      end
       if watched
         begin
           t1 = GitApproveEvidence.now_ms
@@ -314,8 +497,48 @@ module GitApproveEvidence
         rescue StandardError => e
           GitApproveEvidence.note("response", e)
         end
+      elsif stub.nil? && !GitApproveEvidence.loopback?(address) && res.code.to_i == 403 &&
+            res["x-egress"].to_s.downcase == "denied"
+        GitApproveEvidence.blocked(address, self.port, use_ssl? ? "https" : "http", req.method,
+                                    req.path,
+                                    "refused by the sandbox (#{res["x-egress-reason"].to_s[0, 80]})")
       end
       res
+    end
+
+    private
+
+    # Net::HTTP.start, get_response and the like connect before the first #request, so a declared
+    # host is also rewritten here. The connection to the fake waits for that first request
+    # (above), which knows the method and path the stub-hit and blocked records name.
+    def connect
+      if GitApproveEvidence.enabled? && !instance_variable_get(:@__evidence_stub)
+        begin
+          fake_port = GitApproveEvidence.stub_port(address)
+          if fake_port && !GitApproveEvidence.loopback?(address)
+            __evidence_rewrite(fake_port)
+            instance_variable_set(:@__evidence_pending, true)
+            return
+          end
+        rescue StandardError => e
+          GitApproveEvidence.note("stub-hosts", e)
+        end
+      end
+      super
+    end
+
+    # Points this connection at the declared host's fake on loopback, before Net::HTTP decides on
+    # TLS or a proxy. Returns [host, scheme, fake port].
+    def __evidence_rewrite(fake_port)
+      stub = [address.to_s.downcase, use_ssl? ? "https" : "http", fake_port]
+      instance_variable_set(:@__evidence_stub, stub)
+      instance_variable_set(:@address, "127.0.0.1")
+      instance_variable_set(:@port, fake_port)
+      instance_variable_set(:@use_ssl, false)
+      instance_variable_set(:@proxy_address, nil)
+      instance_variable_set(:@proxy_port, nil)
+      instance_variable_set(:@proxy_from_env, false)
+      stub
     end
   end
 

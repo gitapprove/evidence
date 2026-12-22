@@ -17,6 +17,17 @@
 // that passes every byte and error through. Requests that do not use a
 // Transport (httptest.NewRecorder, handlers called directly) are not captured.
 //
+// Declared host stubs (lib/evidence/authoring/stubs.ts): EVIDENCE_STUB_HOSTS maps
+// outbound hosts to loopback ports. A Transport call to one of those hosts (http
+// or https) goes to plain HTTP on 127.0.0.1 at that port instead, where the
+// capture script serves a fake, keeping the Host header, as in the Node hook.
+// Each redirected call is written to stubs-<pid>.ndjson in phase 1. A call to a
+// host outside loopback that fails, redirected or not, is written to
+// egress-<pid>.ndjson in phase 1 (host, port, method, path without the query,
+// the error), so the authoring agent is told what its run could not reach. This
+// hook is compiled into `go test` only: an app binary the script builds and
+// starts separately does not carry it, so its calls are not redirected.
+//
 //go:build !js
 
 package http
@@ -35,10 +46,12 @@ import (
 const evidenceLimit = 64 * 1024
 
 type evidenceConfig struct {
-	ok       bool
-	raw      string
-	testFile string
-	perfRun  string
+	ok        bool
+	raw       string
+	testFile  string
+	perfRun   string
+	stubHosts map[string]int
+	stubFiles []string
 }
 
 var (
@@ -59,10 +72,12 @@ func evidenceConf() *evidenceConfig {
 			tf = "unknown"
 		}
 		evidenceCfg = evidenceConfig{
-			ok:       true,
-			raw:      dir + string(os.PathSeparator) + "raw",
-			testFile: tf,
-			perfRun:  os.Getenv("EVIDENCE_PERF_RUN"),
+			ok:        true,
+			raw:       dir + string(os.PathSeparator) + "raw",
+			testFile:  tf,
+			perfRun:   os.Getenv("EVIDENCE_PERF_RUN"),
+			stubHosts: evidenceStubHosts(),
+			stubFiles: evidenceStubFiles(),
 		}
 	})
 	return &evidenceCfg
@@ -72,6 +87,333 @@ func evidenceLoopback(host string) bool {
 	h := strings.ToLower(host)
 	return h == "localhost" || h == "127.0.0.1" || h == "::1" || h == "0.0.0.0" ||
 		strings.HasSuffix(h, ".localhost")
+}
+
+// Declared hosts, parsed by hand (the file must not pull packages into net/http).
+func evidenceStubHosts() map[string]int {
+	out := map[string]int{}
+	s := os.Getenv("EVIDENCE_STUB_HOSTS")
+	for len(s) > 0 {
+		i := strings.Index(s, "\"")
+		if i < 0 {
+			break
+		}
+		s = s[i+1:]
+		j := strings.Index(s, "\"")
+		if j < 0 {
+			break
+		}
+		host := strings.ToLower(strings.TrimSuffix(s[:j], "."))
+		s = s[j+1:]
+		k := strings.Index(s, ":")
+		if k < 0 {
+			break
+		}
+		s = strings.TrimLeft(s[k+1:], " \t")
+		n := 0
+		for n < len(s) && s[n] >= '0' && s[n] <= '9' {
+			n++
+		}
+		if n == 0 {
+			continue
+		}
+		if port, err := strconv.Atoi(s[:n]); err == nil && port >= 1024 && port <= 65535 &&
+			!evidenceLoopback(host) {
+			out[host] = port
+		}
+		s = s[n:]
+	}
+	return out
+}
+
+func evidenceStubFiles() []string {
+	var out []string
+	s := os.Getenv("EVIDENCE_STUB_FILES")
+	for len(s) > 0 && len(out) < 20 {
+		i := strings.Index(s, "\"")
+		if i < 0 {
+			break
+		}
+		s = s[i+1:]
+		j := strings.Index(s, "\"")
+		if j < 0 {
+			break
+		}
+		if j > 0 && j <= 500 {
+			out = append(out, s[:j])
+		}
+		s = s[j+1:]
+	}
+	return out
+}
+
+var (
+	evidenceStubCount    atomic.Int64
+	evidenceBlockedCount atomic.Int64
+)
+
+func evidenceProcessLabel() string {
+	base := ""
+	if len(os.Args) > 0 {
+		base = os.Args[0]
+		if i := strings.LastIndex(base, "/"); i >= 0 {
+			base = base[i+1:]
+		}
+	}
+	if strings.Contains(base, ".test") {
+		return "capture script"
+	}
+	if base == "" {
+		base = "?"
+	}
+	return evidenceCut("app server (go "+base+")", 120)
+}
+
+func evidenceStubHit(host, scheme, method, path string) {
+	cfg := evidenceConf()
+	if !cfg.ok || cfg.perfRun != "" || evidenceStubCount.Add(1) > 1000 {
+		return
+	}
+	if i := strings.Index(path, "?"); i >= 0 {
+		path = path[:i]
+	}
+	var files strings.Builder
+	files.WriteString("[")
+	for i, f := range cfg.stubFiles {
+		if i > 0 {
+			files.WriteString(",")
+		}
+		files.WriteString(evidenceQuote(f))
+	}
+	files.WriteString("]")
+	evidenceAppend("stubs-"+strconv.Itoa(os.Getpid())+".ndjson",
+		`{"kind":"host","files":`+files.String()+`,"pattern":`+evidenceQuote(host)+
+			`,"hits":1,"urls":[`+evidenceQuote(strings.ToUpper(method)+" "+scheme+"://"+host+
+			evidenceCut(path, 250))+`]}`)
+}
+
+
+// An error's message can carry the whole URL it failed on (userinfo, query,
+// fragment: a token in any of them; Go's url.Error quotes it whole). Records
+// keep a stable label and a sanitized message: URLs lose userinfo, query and
+// fragment, a bare query/fragment and a credential assignment are
+// dropped/redacted. Applied centrally where records are written
+// (evidenceBlocked, evidenceNote), by hand like the rest of this file.
+func evidenceSanitizeError(s string) string {
+	s = evidenceStripURLs(s)
+	var out strings.Builder
+	for i := 0; i < len(s); {
+		c := s[i]
+		if c == '?' && i+1 < len(s) && !evidenceErrDelim(s[i+1]) {
+			for i < len(s) && !evidenceErrDelim(s[i]) {
+				i++
+			}
+			continue
+		}
+		if c == '#' {
+			j := i + 1
+			eq := false
+			for j < len(s) && !evidenceErrDelim(s[j]) {
+				if s[j] == '=' {
+					eq = true
+				}
+				j++
+			}
+			if eq {
+				i = j
+				continue
+			}
+		}
+		if c == '@' {
+			// A bare user:password@host left in the message: drop the userinfo
+			// already written (back to the last delimiter) when it holds a colon.
+			written := out.String()
+			start := len(written)
+			for start > 0 && !evidenceErrDelim(written[start-1]) {
+				start--
+			}
+			if strings.Contains(written[start:], ":") && start < len(written) {
+				out.Reset()
+				out.WriteString(written[:start])
+				i++
+				continue
+			}
+		}
+		if evidenceErrWordStart(c) {
+			j := i
+			for j < len(s) && evidenceErrWord(s[j]) {
+				j++
+			}
+			word := strings.ToLower(s[i:j])
+			k := j
+			for k < len(s) && (s[k] == ' ' || s[k] == '\t') {
+				k++
+			}
+			if (word == "bearer" || word == "basic") && k > j && k < len(s) &&
+				!evidenceErrDelim(s[k]) {
+				out.WriteString(s[i:k])
+				out.WriteString("<redacted>")
+				for k < len(s) && s[k] != ' ' && s[k] != '\t' && s[k] != ',' && s[k] != ';' {
+					k++
+				}
+				i = k
+				continue
+			}
+			if evidenceErrSensitive(word) && k < len(s) && (s[k] == ':' || s[k] == '=') {
+				k++
+				for k < len(s) && (s[k] == ' ' || s[k] == '\t') {
+					k++
+				}
+				if k < len(s) && !evidenceErrDelim(s[k]) {
+					out.WriteString(s[i:k])
+					out.WriteString("<redacted>")
+					for k < len(s) && s[k] != ' ' && s[k] != '\t' && s[k] != ',' &&
+						s[k] != ';' && s[k] != '&' {
+						k++
+					}
+					i = k
+					continue
+				}
+			}
+			out.WriteString(s[i:j])
+			i = j
+			continue
+		}
+		out.WriteByte(c)
+		i++
+	}
+	return out.String()
+}
+
+func evidenceErrDelim(c byte) bool {
+	switch c {
+	case ' ', '\t', '\n', '\r', '"', '\'', '<', '>', '(', ')', '[', ']', '{', '}':
+		return true
+	}
+	return false
+}
+
+func evidenceErrWordStart(c byte) bool {
+	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '_'
+}
+
+func evidenceErrWord(c byte) bool {
+	return evidenceErrWordStart(c) || c >= '0' && c <= '9' || c == '-'
+}
+
+func evidenceErrSensitive(word string) bool {
+	switch word {
+	case "access_token", "access-token", "api_key", "api-key", "apikey", "auth",
+		"authorization", "cookie", "credential", "password", "passwd",
+		"private_key", "private-key", "secret", "session", "token":
+		return true
+	}
+	return false
+}
+
+// evidenceStripURLs rewrites every scheme:// or // URL token in s to
+// scheme://host/path (no userinfo, query or fragment).
+func evidenceStripURLs(s string) string {
+	var out strings.Builder
+	for {
+		i := strings.Index(s, "//")
+		if i < 0 {
+			out.WriteString(s)
+			return out.String()
+		}
+		start := i
+		if i > 0 && s[i-1] == ':' {
+			start = i - 1
+			for start > 0 && evidenceErrWord(s[start-1]) || start > 0 && s[start-1] == '.' ||
+				start > 0 && s[start-1] == '+' {
+				start--
+			}
+		}
+		end := i + 2
+		for end < len(s) && !evidenceErrDelim(s[end]) {
+			end++
+		}
+		token := s[start:end]
+		trail := ""
+		for len(token) > 0 && strings.ContainsRune(".,;:", rune(token[len(token)-1])) {
+			trail = token[len(token)-1:] + trail
+			token = token[:len(token)-1]
+		}
+		rest := token[strings.Index(token, "//")+2:]
+		authority, path := rest, ""
+		if slash := strings.Index(rest, "/"); slash >= 0 {
+			authority, path = rest[:slash], rest[slash:]
+		}
+		if at := strings.LastIndex(authority, "@"); at >= 0 {
+			authority = authority[at+1:]
+		}
+		if cut := strings.IndexAny(authority, "?#"); cut >= 0 {
+			authority = authority[:cut]
+		}
+		if cut := strings.IndexAny(path, "?#"); cut >= 0 {
+			path = path[:cut]
+		}
+		out.WriteString(s[:start])
+		out.WriteString(token[:strings.Index(token, "//")+2])
+		out.WriteString(authority)
+		out.WriteString(path)
+		out.WriteString(trail)
+		s = s[end:]
+	}
+}
+
+// A stable label for a transport error, plus its sanitized message.
+func evidenceErrorText(err error) string {
+	if err == nil {
+		return "failed"
+	}
+	msg := evidenceSanitizeError(err.Error())
+	lower := strings.ToLower(msg)
+	label := "error"
+	switch {
+	case strings.Contains(lower, "no such host"), strings.Contains(lower, "server misbehaving"):
+		label = "dns"
+	case strings.Contains(lower, "connection refused"):
+		label = "connection-refused"
+	case strings.Contains(lower, "connection reset"):
+		label = "connection-reset"
+	case strings.Contains(lower, "timeout"), strings.Contains(lower, "deadline exceeded"):
+		label = "timeout"
+	case strings.Contains(lower, "tls"), strings.Contains(lower, "certificate"),
+		strings.Contains(lower, "x509"):
+		label = "tls"
+	case strings.Contains(lower, "eof"):
+		label = "eof"
+	case strings.Contains(lower, "dial"):
+		label = "dial"
+	}
+	return label + ": " + msg
+}
+
+func evidenceBlocked(host string, port int, scheme, method, path, errText string) {
+	cfg := evidenceConf()
+	if !cfg.ok || cfg.perfRun != "" || evidenceLoopback(host) ||
+		evidenceBlockedCount.Add(1) > 500 {
+		return
+	}
+	if port < 1 || port > 65535 {
+		if scheme == "https" {
+			port = 443
+		} else {
+			port = 80
+		}
+	}
+	if i := strings.Index(path, "?"); i >= 0 {
+		path = path[:i]
+	}
+	evidenceAppend("egress-"+strconv.Itoa(os.Getpid())+".ndjson",
+		`{"source":"go","process":`+evidenceQuote(evidenceProcessLabel())+
+			`,"host":`+evidenceQuote(evidenceCut(strings.ToLower(host), 253))+
+			`,"port":`+strconv.Itoa(port)+`,"protocol":`+evidenceQuote(scheme)+
+			`,"method":`+evidenceQuote(evidenceCut(strings.ToUpper(method), 16))+
+			`,"path":`+evidenceQuote(evidenceCut(path, 300))+
+			`,"error":`+evidenceQuote(evidenceCut(evidenceSanitizeError(errText), 200))+
+			`,"testFile":`+evidenceQuote(cfg.testFile)+`}`)
 }
 
 // ---- JSON output (by hand: the file must not pull packages into net/http)
@@ -188,9 +530,9 @@ func evidenceNote(where string, p any) {
 	reason := "panic"
 	switch v := p.(type) {
 	case error:
-		reason = v.Error()
+		reason = evidenceSanitizeError(v.Error())
 	case string:
-		reason = v
+		reason = evidenceSanitizeError(v)
 	}
 	evidenceAppend(name, `{"where":`+evidenceQuote(where)+`,"reason":`+evidenceQuote(evidenceCut(reason, 400))+`}`)
 }
@@ -224,9 +566,14 @@ func (t *Transport) RoundTrip(req *Request) (*Response, error) {
 }
 
 func evidenceRoundTrip(t *Transport, req *Request) (*Response, error) {
+	if resp, err, handled := evidenceStubRoundTrip(t, req); handled {
+		return resp, err
+	}
 	call, out := evidenceStart(req)
 	if call == nil {
-		return t.evidenceInnerRoundTrip(req)
+		resp, err := t.evidenceInnerRoundTrip(req)
+		evidenceNoteBlocked(req, resp, err)
+		return resp, err
 	}
 	resp, err := t.evidenceInnerRoundTrip(out)
 	if err != nil || resp == nil {
@@ -237,6 +584,83 @@ func evidenceRoundTrip(t *Transport, req *Request) (*Response, error) {
 	}
 	evidenceAttach(call, resp)
 	return resp, err
+}
+
+// A call to a declared host, sent to the script's fake on loopback instead;
+// handled is false for any other call.
+func evidenceStubRoundTrip(t *Transport, req *Request) (resp *Response, err error, handled bool) {
+	defer func() {
+		if p := recover(); p != nil {
+			evidenceNote("stub-hosts", p)
+			resp, err, handled = nil, nil, false
+		}
+	}()
+	cfg := evidenceConf()
+	if !cfg.ok || req == nil || req.URL == nil || len(cfg.stubHosts) == 0 {
+		return nil, nil, false
+	}
+	scheme := strings.ToLower(req.URL.Scheme)
+	if scheme != "http" && scheme != "https" {
+		return nil, nil, false
+	}
+	host := strings.ToLower(strings.TrimSuffix(req.URL.Hostname(), "."))
+	port, ok := cfg.stubHosts[host]
+	if !ok {
+		return nil, nil, false
+	}
+	method := req.Method
+	if method == "" {
+		method = "GET"
+	}
+	evidenceStubHit(host, scheme, method, req.URL.Path)
+	out := req.Clone(req.Context())
+	u := *req.URL
+	u.Scheme = "http"
+	u.Host = "127.0.0.1:" + strconv.Itoa(port)
+	out.URL = &u
+	if out.Host == "" {
+		out.Host = host
+	}
+	resp, err = t.evidenceInnerRoundTrip(out)
+	if err != nil {
+		origPort, _ := strconv.Atoi(req.URL.Port())
+		evidenceBlocked(host, origPort, scheme, method, req.URL.Path, evidenceErrorText(err))
+		return resp, err, true
+	}
+	if resp != nil && resp.Request == out {
+		resp.Request = req
+	}
+	return resp, err, true
+}
+
+// A failed call to a host outside loopback, recorded as blocked (phase 1).
+func evidenceNoteBlocked(req *Request, resp *Response, err error) {
+	defer func() { recover() }()
+	if req == nil || req.URL == nil || evidenceLoopback(req.URL.Hostname()) {
+		return
+	}
+	scheme := strings.ToLower(req.URL.Scheme)
+	if scheme != "http" && scheme != "https" {
+		return
+	}
+	method := req.Method
+	if method == "" {
+		method = "GET"
+	}
+	port, _ := strconv.Atoi(req.URL.Port())
+	if err != nil {
+		evidenceBlocked(req.URL.Hostname(), port, scheme, method, req.URL.Path, evidenceErrorText(err))
+		return
+	}
+	if resp != nil && resp.StatusCode == 403 &&
+		strings.EqualFold(resp.Header.Get("X-Egress"), "denied") {
+		reason := resp.Header.Get("X-Egress-Reason")
+		if reason == "" {
+			reason = "no network"
+		}
+		evidenceBlocked(req.URL.Hostname(), port, scheme, method, req.URL.Path,
+			"refused by the sandbox ("+evidenceCut(reason, 80)+")")
+	}
 }
 
 func evidenceStart(req *Request) (call *evidenceCall, out *Request) {

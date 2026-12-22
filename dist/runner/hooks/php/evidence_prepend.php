@@ -18,7 +18,12 @@
 //
 // Every plain-HTTP request of the process goes through the proxy, which forwards
 // loopback targets and destroys the connection for anything else (no response, as
-// on an unreachable network: curl error, file_get_contents false).
+// on an unreachable network: curl error, file_get_contents false). One exception:
+// a declared host stub's host (lib/evidence/authoring/stubs.ts) is forwarded to
+// the capture script's fake on loopback, so a hosts stub covers a PHP process's
+// plain-http calls; an https call to a declared host is not proxied (https_proxy
+// is not set) and cannot be downgraded to the fake, so it fails and the agent is
+// told to point the app at the fake through its setting (a stub's env).
 //
 // Limits:
 //  - https: PHP applies the default stream context's `http` options to https://

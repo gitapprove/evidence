@@ -74,14 +74,43 @@ const LONG_TASK_SCRIPT = () => {
   }
 };
 
+// An error's message can carry the whole URL it failed on (userinfo, query, fragment:
+// a token in any of them). Egress/failure records keep a sanitized message: URLs lose
+// userinfo, query and fragment, a bare query/fragment and a credential assignment are
+// dropped/redacted (the same rule as runner/hooks/node-http.cjs).
+function sanitizeErrorText(text: unknown): string {
+  let s = String(text ?? "");
+  s = s.replace(/\b([a-z][a-z0-9+.-]*:)?\/\/[^\s"'<>()[\]{}]+/gi, (m, scheme?: string) => {
+    const trail = (m.match(/[.,;:]+$/) || [""])[0];
+    const core = trail ? m.slice(0, -trail.length) : m;
+    const rest = core.slice((scheme || "").length + 2);
+    const slash = rest.indexOf("/");
+    const authority = slash >= 0 ? rest.slice(0, slash) : rest;
+    const host = authority.slice(authority.lastIndexOf("@") + 1).split(/[?#]/)[0];
+    const pathPart = slash >= 0 ? rest.slice(slash).split(/[?#]/)[0] : "";
+    return `${scheme || ""}//${host}${pathPart}${trail}`;
+  });
+  s = s.replace(/[^\s/@:"']+:[^\s/@:"']+@/g, "");
+  s = s.replace(/\?[^\s"'<>()[\]{}]+/g, "");
+  s = s.replace(/#[^\s"'<>()[\]{}]*=[^\s"'<>()[\]{}]*/g, "");
+  s = s.replace(/\b(bearer|basic)\s+[^\s,;]+/gi, "$1 <redacted>");
+  s = s.replace(
+    /\b(access[_-]?token|api[_-]?key|auth|authorization|cookie|credential|password|passwd|private[_-]?key|secret|session|token)(\s*[:=]\s*)[^\s,;&]+/gi,
+    "$1$2<redacted>",
+  );
+  return s;
+}
+
 function note(where: string, err: unknown) {
   try {
     mkdirSync(RAW, { recursive: true });
     appendFileSync(
       // In a repetition the notes stay apart so they cannot crowd out phase 1's.
       join(RAW, PERF_RUN ? `perf-failures-${PERF_RUN}.ndjson` : "failures.ndjson"),
-      JSON.stringify({ where, reason: String((err as Error)?.message ?? err).slice(0, 400) }) +
-        "\n",
+      JSON.stringify({
+        where,
+        reason: sanitizeErrorText((err as Error)?.message ?? err).slice(0, 400),
+      }) + "\n",
     );
   } catch {
     // nothing more to do
@@ -127,9 +156,14 @@ async function readPageSnapshot(
 }
 
 // ---- declared stubs (lib/evidence/authoring/stubs.ts): what a script intercepts, observed.
-// Each route a test registers on its page or context is recorded with the requests its handler
-// answered (fulfill) or aborted itself; a request it passed on (continue, fallback) is not counted.
-// The agent compares these with the script's declarations and the routes the change reaches.
+// Each route a test registers on its page or context, on a page or context it creates itself
+// (context.newPage, browser.newContext/newPage, a popup), or as a WebSocket route, is recorded
+// with the requests its handler answered (fulfill) or aborted itself; a request it passed on
+// (continue, fallback) is not counted. A HAR route's answered requests are not observed
+// (Playwright serves them itself): only its registration is recorded. At most 10 distinct URLs
+// per route are kept, without their queries, loopback ones first (the agent's changed-route
+// check reads those; an external URL never evicts a loopback one). The agent compares these
+// with the script's declarations and the routes the change reaches.
 interface RouteUse {
   pattern: string;
   hits: number;
@@ -157,7 +191,7 @@ const isLoopbackHost = (h: string) => {
   const x = h.replace(/^\[|\]$/g, "").toLowerCase();
   return (
     x === "localhost" ||
-    x === "127.0.0.1" ||
+    /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(x) ||
     x === "::1" ||
     x === "0.0.0.0" ||
     x.endsWith(".localhost")
@@ -186,6 +220,32 @@ function appendRawLine(name: string, line: string) {
 /** Requests a script's own route handler aborted: not failures of the page. */
 const ABORTED = new WeakSet<object>();
 
+/** The running test's route uses (workers: 1): a browser is shared across tests, so a route
+ * registered on a context or page it creates is filed under the test running at the time. */
+let activeRouteUses: RouteUse[] | null = null;
+
+function recordRouteUrl(use: RouteUse, raw: string) {
+  const url = bareUrl(raw).slice(0, 300);
+  if (use.urls.includes(url)) return;
+  if (use.urls.length < 10) {
+    use.urls.push(url);
+    return;
+  }
+  let local = false;
+  try {
+    local = isLoopbackHost(new URL(url).hostname);
+  } catch {}
+  if (!local) return;
+  const i = use.urls.findIndex((u) => {
+    try {
+      return !isLoopbackHost(new URL(u).hostname);
+    } catch {
+      return true;
+    }
+  });
+  if (i >= 0) use.urls[i] = url;
+}
+
 function spyRoute(route: object, use: RouteUse): object {
   return new Proxy(route, {
     get(obj, prop) {
@@ -196,8 +256,7 @@ function spyRoute(route: object, use: RouteUse): object {
           try {
             use.hits++;
             if (prop === "abort") ABORTED.add((obj as { request(): object }).request());
-            const url = (obj as { request(): { url(): string } }).request().url();
-            if (use.urls.length < 10 && !use.urls.includes(url)) use.urls.push(url.slice(0, 300));
+            recordRouteUrl(use, (obj as { request(): { url(): string } }).request().url());
           } catch {
             // the count is a record, never a reason to fail
           }
@@ -209,28 +268,36 @@ function spyRoute(route: object, use: RouteUse): object {
 }
 
 type Routable = {
-  route: (...a: unknown[]) => Promise<unknown>;
+  route?: (...a: unknown[]) => Promise<unknown>;
   unroute?: (...a: unknown[]) => Promise<unknown>;
   routeFromHAR?: (...a: unknown[]) => Promise<unknown>;
+  routeWebSocket?: (...a: unknown[]) => Promise<unknown>;
+  newPage?: (...a: unknown[]) => Promise<unknown>;
+  newContext?: (...a: unknown[]) => Promise<unknown>;
+  context?: () => Routable;
 };
 const TRACKED = Symbol.for("gitapprove.evidence.routes");
 function trackRoutes(owner: Routable, uses: RouteUse[]) {
   const o = owner as Routable & { [TRACKED]?: RouteUse[] };
   if (o[TRACKED]) return;
   o[TRACKED] = uses;
-  const route = owner.route.bind(owner);
   const wrapped = new WeakMap<object, unknown>();
-  owner.route = (url: unknown, handler: unknown, ...rest: unknown[]) => {
-    const use: RouteUse = { pattern: describePattern(url), hits: 0, urls: [] };
-    uses.push(use);
-    let h = handler;
-    if (typeof handler === "function") {
-      h = (r: object, ...more: unknown[]) =>
-        (handler as (...a: unknown[]) => unknown)(spyRoute(r, use), ...more);
-      wrapped.set(handler, h);
-    }
-    return route(url, h, ...rest);
-  };
+  const sink = () => activeRouteUses ?? uses;
+  // A browser has no route of its own: only the pages and contexts it creates are tracked.
+  if (typeof owner.route === "function") {
+    const route = owner.route.bind(owner);
+    owner.route = (url: unknown, handler: unknown, ...rest: unknown[]) => {
+      const use: RouteUse = { pattern: describePattern(url), hits: 0, urls: [] };
+      sink().push(use);
+      let h = handler;
+      if (typeof handler === "function") {
+        h = (r: object, ...more: unknown[]) =>
+          (handler as (...a: unknown[]) => unknown)(spyRoute(r, use), ...more);
+        wrapped.set(handler, h);
+      }
+      return route(url, h, ...rest);
+    };
+  }
   if (owner.unroute) {
     const unroute = owner.unroute.bind(owner);
     owner.unroute = (url: unknown, handler?: unknown) =>
@@ -239,8 +306,44 @@ function trackRoutes(owner: Routable, uses: RouteUse[]) {
   if (owner.routeFromHAR) {
     const fromHar = owner.routeFromHAR.bind(owner);
     owner.routeFromHAR = (har: unknown, ...rest: unknown[]) => {
-      uses.push({ pattern: `HAR ${describePattern(har)}`, hits: 0, urls: [] });
+      sink().push({ pattern: `HAR ${describePattern(har)}`, hits: 0, urls: [] });
       return fromHar(har, ...rest);
+    };
+  }
+  if (owner.routeWebSocket) {
+    const routeWs = owner.routeWebSocket.bind(owner);
+    owner.routeWebSocket = (url: unknown, handler: unknown, ...rest: unknown[]) => {
+      const use: RouteUse = { pattern: `WebSocket ${describePattern(url)}`, hits: 0, urls: [] };
+      sink().push(use);
+      let h = handler;
+      if (typeof handler === "function")
+        h = (ws: { url(): string }, ...more: unknown[]) => {
+          try {
+            use.hits++;
+            recordRouteUrl(use, ws.url());
+          } catch {
+            // the count is a record, never a reason to fail
+          }
+          return (handler as (...a: unknown[]) => unknown)(ws, ...more);
+        };
+      return routeWs(url, h, ...rest);
+    };
+  }
+  // Pages and contexts the script creates itself: their routes are observed too.
+  for (const name of ["newPage", "newContext"] as const) {
+    const make = owner[name];
+    if (typeof make !== "function") continue;
+    const bound = make.bind(owner);
+    owner[name] = async (...a: unknown[]) => {
+      const created = (await bound(...a)) as Routable;
+      try {
+        trackRoutes(created, uses);
+        const ctx = typeof created.context === "function" ? created.context() : null;
+        if (ctx && ctx !== created) trackRoutes(ctx, uses);
+      } catch (e) {
+        note("routes", e);
+      }
+      return created;
     };
   }
 }
@@ -417,6 +520,19 @@ const extended = real.test.extend<{ _evidenceHttp: void; _evidenceState: void }>
       try {
         trackRoutes(page as unknown as Routable, routeUses);
         trackRoutes(page.context() as unknown as Routable, routeUses);
+        page.context().on("page", (popup) => {
+          try {
+            trackRoutes(popup as unknown as Routable, routeUses);
+          } catch (e) {
+            note("routes", e);
+          }
+        });
+        try {
+          const browser = page.context().browser();
+          if (browser) trackRoutes(browser as unknown as Routable, routeUses);
+        } catch (e) {
+          note("routes", e);
+        }
       } catch (e) {
         note("routes", e);
       }
@@ -593,7 +709,7 @@ const extended = real.test.extend<{ _evidenceHttp: void; _evidenceState: void }>
             protocol: proto,
             method: req.method(),
             path: u.pathname.slice(0, 300),
-            error: error.slice(0, 200),
+            error: sanitizeErrorText(error).slice(0, 200),
             testFile: testId.split("::")[0],
           });
         } catch (e) {
@@ -718,11 +834,16 @@ const extended = real.test.extend<{ _evidenceHttp: void; _evidenceState: void }>
         note("drain", e);
       }
     };
-    await use(
-      guarded(page, drain, () => {
-        lastActionAt = performance.now();
-      }),
-    );
+    activeRouteUses = routeUses;
+    try {
+      await use(
+        guarded(page, drain, () => {
+          lastActionAt = performance.now();
+        }),
+      );
+    } finally {
+      activeRouteUses = null;
+    }
 
     try {
       // A submit that finished just before the test ended is captured now,

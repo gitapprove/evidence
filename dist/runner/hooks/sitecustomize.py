@@ -9,7 +9,17 @@ Blocked outbound connections (lib/evidence/agent-logs.ts): a call to a host outs
 fails (no network, a name that does not resolve, the sandbox gateway's 403 with x-egress: denied)
 is written to egress-<pid>.ndjson in phase 1 (host, port, method, path without the query, the
 error, which process), so the authoring agent is told what its run could not reach. The call
-itself is unchanged. Python processes have no `hosts` redirect (the Node hook has one).
+itself is unchanged.
+
+Declared host stubs (lib/evidence/authoring/stubs.ts): EVIDENCE_STUB_HOSTS maps outbound
+hosts to loopback ports. A call this process makes to one of those hosts through requests,
+httpx (sync or async), urllib.request or http.client goes to plain HTTP on 127.0.0.1 at that
+port instead, where the capture script serves a fake (the original Host header is kept), as in
+the Node hook. Each redirected call is written to stubs-<pid>.ndjson in phase 1, and a
+redirected call that fails (nothing listening on the fake's port) is recorded as blocked
+against the original host. A client that bypasses these libraries (aiohttp, a raw socket) is
+not redirected and fails without network, recorded as blocked only when a hooked library
+sees it. Nothing else is redirected, and the target is always loopback.
 """
 import io
 import json
@@ -28,6 +38,36 @@ _lock = threading.Lock()
 _seq = [0]
 
 
+def _sanitize_error_text(text):
+    """An error's message can carry the whole URL it failed on (userinfo, query,
+    fragment: a token in any of them). Records keep the stable class/code and a
+    sanitized message: URLs lose userinfo, query and fragment, a bare
+    query/fragment and a credential assignment are dropped/redacted. Applied
+    centrally where records are written (_blocked, _note)."""
+    s = str(text or "")
+
+    def _url(m):
+        scheme, rest = m.group(1) or "", m.group(2)
+        trail = ""
+        while rest and rest[-1] in ".,;:":
+            trail, rest = rest[-1] + trail, rest[:-1]
+        authority, sep, path = rest.partition("/")
+        host = authority.rsplit("@", 1)[-1].split("?")[0].split("#")[0]
+        path = re.split(r"[?#]", path)[0] if sep else ""
+        return "%s//%s%s%s%s" % (scheme, host, sep, path, trail)
+
+    s = re.sub(r"\b([a-z][a-z0-9+.-]*:)?//([^\s\"'<>()\[\]{}]+)", _url, s, flags=re.I)
+    s = re.sub(r"[^\s/@:\"']+:[^\s/@:\"']+@", "", s)
+    s = re.sub(r"\?[^\s\"'<>()\[\]{}]+", "", s)
+    s = re.sub(r"#[^\s\"'<>()\[\]{}]*=[^\s\"'<>()\[\]{}]*", "", s)
+    s = re.sub(r"\b(bearer|basic)\s+[^\s,;]+", r"\1 <redacted>", s, flags=re.I)
+    s = re.sub(
+        r"\b(access[_-]?token|api[_-]?key|auth|authorization|cookie|credential|"
+        r"password|passwd|private[_-]?key|secret|session|token)(\s*[:=]\s*)[^\s,;&]+",
+        r"\1\2<redacted>", s, flags=re.I)
+    return s
+
+
 def _note(where, err):
     try:
         raw = os.path.join(_DIR, "raw")
@@ -35,7 +75,8 @@ def _note(where, err):
         # In a repetition the notes stay apart so they cannot crowd out phase 1's.
         name = ("perf-failures-%s.ndjson" % _PERF_RUN) if _PERF_RUN else "failures.ndjson"
         with open(os.path.join(raw, name), "a") as f:
-            f.write(json.dumps({"where": where, "reason": str(err)[:400]}) + "\n")
+            f.write(json.dumps({"where": where,
+                                "reason": _sanitize_error_text(err)[:400]}) + "\n")
     except Exception:
         pass
 
@@ -217,7 +258,7 @@ def _blocked(scheme, host, port, method, path, error):
             "protocol": scheme or "http",
             "method": str(method or "GET").upper()[:16],
             "path": str(path or "/").split("?")[0][:300],
-            "error": str(error or "failed")[:200],
+            "error": _sanitize_error_text(error or "failed")[:200],
             "testFile": _TEST_FILE,
         }
         with _lock:
@@ -236,6 +277,65 @@ def _blocked_url(method, url, error):
         _note("egress", e)
 
 
+# ---- declared host stubs (see the header)
+_STUB_HOSTS = {}
+_STUB_FILES = []
+try:
+    _v = json.loads(os.environ.get("EVIDENCE_STUB_HOSTS") or "{}")
+    for _h, _p in (_v or {}).items():
+        if isinstance(_h, str) and isinstance(_p, int) and 1024 <= _p <= 65535 \
+                and not _loopback(_h):
+            _STUB_HOSTS[_h.lower().rstrip(".")] = _p
+    _f = json.loads(os.environ.get("EVIDENCE_STUB_FILES") or "[]")
+    if isinstance(_f, list):
+        _STUB_FILES = [x for x in _f if isinstance(x, str)][:20]
+except Exception as _e:
+    _note("stub-hosts", _e)
+_stub_count = [0]
+
+
+def _stub_hit(host, scheme, method, path):
+    if _PERF_RUN or not _DIR or _stub_count[0] >= 1000:
+        return
+    try:
+        _stub_count[0] += 1
+        raw = os.path.join(_DIR, "raw")
+        os.makedirs(raw, exist_ok=True)
+        rec = {
+            "kind": "host",
+            "files": _STUB_FILES,
+            "pattern": host,
+            "hits": 1,
+            "urls": ["%s %s://%s%s" % (str(method or "GET").upper()[:16], scheme, host,
+                                        str(path or "/").split("?")[0][:250])],
+        }
+        with _lock:
+            with open(os.path.join(raw, "stubs-%d.ndjson" % os.getpid()), "a") as f:
+                f.write(json.dumps(rec) + "\n")
+    except Exception as e:
+        _note("stub-hosts", e)
+
+
+def _stub_redirect(url):
+    """(new_url, host, scheme, path) when `url` names a declared host, else None."""
+    if not _STUB_HOSTS:
+        return None
+    try:
+        from urllib.parse import urlsplit, urlunsplit
+        u = urlsplit(str(url))
+        if u.scheme not in ("http", "https") or not u.hostname:
+            return None
+        host = u.hostname.lower().rstrip(".")
+        port = _STUB_HOSTS.get(host)
+        if not port:
+            return None
+        new = urlunsplit(("http", "127.0.0.1:%d" % port, u.path or "/", u.query, ""))
+        return new, host, u.scheme, u.path or "/"
+    except Exception as e:
+        _note("stub-hosts", e)
+        return None
+
+
 def _error_text(e):
     try:
         parts = [type(e).__name__]
@@ -246,7 +346,8 @@ def _error_text(e):
             if inner is None:
                 break
             parts.append(type(inner).__name__)
-        return ": ".join(dict.fromkeys(parts)) + (": %s" % str(e)[:120] if str(e) else "")
+        msg = _sanitize_error_text(e)[:120]
+        return ": ".join(dict.fromkeys(parts)) + (": %s" % msg if msg else "")
     except Exception:
         return "failed"
 
@@ -275,14 +376,25 @@ if _DIR:
 
         def _send(self, request, **kwargs):
             t0 = time.perf_counter()
+            redir = _stub_redirect(request.url)
+            orig_url = request.url
+            if redir:
+                request.url = redir[0]
+                try:
+                    request.headers["Host"] = redir[1]
+                except Exception:
+                    pass
+                _stub_hit(redir[1], redir[2], request.method, redir[3])
             _in_client.on = True
             try:
                 response = _orig_send(self, request, **kwargs)
             except Exception as e:
-                _blocked_url(request.method, request.url, _error_text(e))
+                _blocked_url(request.method, orig_url, _error_text(e))
                 raise
             finally:
                 _in_client.on = False
+            if redir:
+                return response
             try:
                 d = _denied(response.status_code, response.headers)
                 if d:
@@ -306,13 +418,29 @@ if _DIR:
 
         _orig_hsend = _hx.Client.send
 
+        def _hredirect(request):
+            redir = _stub_redirect(str(request.url))
+            if not redir:
+                return None
+            orig_url = str(request.url)
+            request.url = _hx.URL(redir[0])
+            try:
+                request.headers["host"] = redir[1]
+            except Exception:
+                pass
+            _stub_hit(redir[1], redir[2], request.method, redir[3])
+            return orig_url
+
         def _hsend(self, request, *args, **kwargs):
             t0 = time.perf_counter()
+            orig_url = _hredirect(request)
             try:
                 response = _orig_hsend(self, request, *args, **kwargs)
             except Exception as e:
-                _blocked_url(request.method, str(request.url), _error_text(e))
+                _blocked_url(request.method, orig_url or str(request.url), _error_text(e))
                 raise
+            if orig_url:
+                return response
             d = _denied(response.status_code, response.headers)
             if d:
                 _blocked_url(request.method, str(request.url), d)
@@ -326,6 +454,31 @@ if _DIR:
             return response
 
         _hx.Client.send = _hsend
+        _orig_hasend = _hx.AsyncClient.send
+
+        async def _hasend(self, request, *args, **kwargs):
+            t0 = time.perf_counter()
+            orig_url = _hredirect(request)
+            try:
+                response = await _orig_hasend(self, request, *args, **kwargs)
+            except Exception as e:
+                _blocked_url(request.method, orig_url or str(request.url), _error_text(e))
+                raise
+            if orig_url:
+                return response
+            d = _denied(response.status_code, response.headers)
+            if d:
+                _blocked_url(request.method, str(request.url), d)
+            try:
+                await response.aread()
+                t1 = time.perf_counter()
+                _record(request.method, str(request.url), request.headers, request.content,
+                        response.status_code, response.headers, response.content, t0, t1)
+            except Exception as e:
+                _note("httpx", e)
+            return response
+
+        _hx.AsyncClient.send = _hasend
     except Exception:
         pass
     # The standard library (urllib.request and http.client): what a script uses in a repository
@@ -341,9 +494,28 @@ if _DIR:
         _orig_connect = _hc.HTTPConnection.connect
         _orig_sconnect = _hc.HTTPSConnection.connect if hasattr(_hc, "HTTPSConnection") else None
 
+        def _stub_mark(self, scheme):
+            """Rewrite a declared host to its fake; returns (host, scheme) or None."""
+            mark = getattr(self, "_gitapprove_stub", None)
+            if mark:
+                return mark
+            host = str(self.host or "").lower().rstrip(".")
+            port = _STUB_HOSTS.get(host)
+            if not port or getattr(_in_client, "on", False):
+                return None
+            mark = (host, scheme, self.port or (443 if scheme == "https" else 80))
+            self._gitapprove_stub = mark
+            self.host = "127.0.0.1"
+            self.port = port
+            return mark
+
         def _connect_wrapper(orig, scheme):
             def _connect(self, *args, **kwargs):
+                mark = _stub_mark(self, scheme)
                 try:
+                    # A declared host's fake speaks plain HTTP: skip the TLS wrap.
+                    if mark and scheme == "https":
+                        return _orig_connect(self, *args, **kwargs)
                     return orig(self, *args, **kwargs)
                 except Exception as e:
                     # HTTPSConnection.connect calls HTTPConnection.connect: the outer one records.
@@ -355,28 +527,86 @@ if _DIR:
                         pending = getattr(self, "_gitapprove_evidence", None)
                         method = pending[1] if pending else "GET"
                         url = str(pending[2]) if pending else "/"
-                        _blocked(scheme, self.host, self.port, method,
+                        try:
+                            e._gitapprove_evidence_seen = True
+                        except Exception:
+                            pass
+                        _blocked(mark[1] if mark else scheme,
+                                 mark[0] if mark else self.host,
+                                 mark[2] if mark else self.port, method,
                                  url if url.startswith("/") else "/", _error_text(e))
                     raise
             return _connect
 
         def _hc_request(self, method, url, body=None, headers={}, **kwargs):
+            mark = None
             if not getattr(_in_client, "on", False):
+                scheme = "https" if isinstance(self, getattr(_hc, "HTTPSConnection", ())) else "http"
+                mark = _stub_mark(self, scheme)
+                if mark:
+                    headers = dict(headers or {})
+                    if not any(str(k).lower() == "host" for k in headers):
+                        headers["Host"] = mark[0]
+                    _stub_hit(mark[0], mark[1], method, str(url).split("?")[0])
                 try:
                     self._gitapprove_evidence = (
                         time.perf_counter(), method, url, body, dict(headers or {}))
                 except Exception as e:
                     _note("http.client", e)
-            return _orig_request(self, method, url, body, headers, **kwargs)
+            try:
+                return _orig_request(self, method, url, body, headers, **kwargs)
+            except Exception as e:
+                if not getattr(e, "_gitapprove_evidence_seen", False) and not getattr(
+                        _in_client, "on", False):
+                    # The connect wrapper records a connect failure; a failure after it
+                    # (the far end went away mid-request) is recorded here, once.
+                    try:
+                        e._gitapprove_evidence_seen = True
+                    except Exception:
+                        pass
+                    if mark:
+                        _blocked(mark[1], mark[0], mark[2], method,
+                                 str(url).split("?")[0] if str(url).startswith("/") else "/",
+                                 _error_text(e))
+                    elif not _loopback(self.host):
+                        scheme = "https" if isinstance(
+                            self, getattr(_hc, "HTTPSConnection", ())) else "http"
+                        _blocked(scheme, self.host, self.port, method,
+                                 str(url).split("?")[0] if str(url).startswith("/") else "/",
+                                 _error_text(e))
+                raise
 
         def _hc_getresponse(self, *args, **kwargs):
-            response = _orig_getresponse(self, *args, **kwargs)
+            try:
+                response = _orig_getresponse(self, *args, **kwargs)
+            except Exception as e:
+                # A failure reading the response (the far end closed, a bad status line):
+                # a blocked call when the host is outside loopback, recorded once.
+                pending = getattr(self, "_gitapprove_evidence", None)
+                self._gitapprove_evidence = None
+                if pending is not None and not getattr(_in_client, "on", False):
+                    mark = getattr(self, "_gitapprove_stub", None)
+                    if mark:
+                        _blocked(mark[1], mark[0], mark[2], pending[1],
+                                 str(pending[2]).split("?")[0]
+                                 if str(pending[2]).startswith("/") else "/",
+                                 _error_text(e))
+                    elif not _loopback(self.host):
+                        scheme = "https" if isinstance(
+                            self, getattr(_hc, "HTTPSConnection", ())) else "http"
+                        _blocked(scheme, self.host, self.port, pending[1],
+                                 str(pending[2]).split("?")[0]
+                                 if str(pending[2]).startswith("/") else "/",
+                                 _error_text(e))
+                raise
             pending = getattr(self, "_gitapprove_evidence", None)
             if pending is None:
                 return response
             self._gitapprove_evidence = None
             try:
                 t0, method, url, body, headers = pending
+                if getattr(self, "_gitapprove_stub", None):
+                    return response
                 if not _loopback(self.host):
                     d = _denied(response.status, dict(response.msg.items()))
                     if d:

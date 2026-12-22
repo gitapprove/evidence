@@ -20,11 +20,15 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - run: docker compose up -d && npm ci && npm run db:seed
-      - uses: GitApprove/evidence@v1
+      - uses: GitApprove/evidence@v2
 ```
 
-Your organization must turn on **Accept evidence from GitHub Actions** in GitApprove (Team →
+Your organization must turn on **Accept evidence from GitHub Actions** in GitApprove (Organization →
 Evidence) and choose GitHub Actions (or both) as the evidence source.
+
+Pin `@v2` for the newest 2.x release. If a 1.x release was published, `@v1` stays on the
+newest 1.x release; a previous major line may still receive backport patches and minors, and its major
+tag follows them.
 
 ## How it works
 
@@ -43,30 +47,65 @@ Evidence) and choose GitHub Actions (or both) as the evidence source.
 
 ## Inputs
 
-| Input                        | Default                  | Meaning                                                                                                                         |
-| ---------------------------- | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
-| `url`                        | `https://gitapprove.com` | The GitApprove URL.                                                                                                             |
-| `audience`                   | the URL                  | OIDC audience; change only if GitApprove tells you to.                                                                          |
-| `working-directory`          | `.`                      | The project directory (monorepos).                                                                                              |
-| `timeout-minutes`            | `30`                     | Most time for one revision's tests (GitApprove's plan may set less).                                                            |
-| `base-setup`                 | `auto`                   | `auto` (detected install), `none`, or a shell command run in the base worktree.                                                 |
-| `base-setup-timeout-minutes` | `10`                     | Most time for the base setup.                                                                                                   |
-| `secret-env`                 | (none)                   | Names of variables whose values are removed from everything uploaded (names with TOKEN, SECRET, PASSWORD, KEY, ... always are). |
-| `authored-tests`             | `true`                   | Run GitApprove's capture scripts in this job (see below). `false`: no scripts, so the evidence run is skipped.                  |
-| `fail-on-error`              | `false`                  | Fail the step when GitApprove is unreachable or refuses the upload. By default it only warns: GitApprove never fails your job.  |
+| Input                        | Default                  | Meaning                                                                                                                                                                                                                                                                   |
+| ---------------------------- | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `url`                        | `https://gitapprove.com` | The GitApprove URL.                                                                                                                                                                                                                                                       |
+| `audience`                   | the URL                  | OIDC audience; change only if GitApprove tells you to.                                                                                                                                                                                                                    |
+| `working-directory`          | `.`                      | The project directory (monorepos).                                                                                                                                                                                                                                        |
+| `timeout-minutes`            | `30`                     | Most time for one revision's tests (GitApprove's plan may set less).                                                                                                                                                                                                      |
+| `base-setup`                 | `auto`                   | `auto` (detected install), `none`, or a shell command run in the base worktree.                                                                                                                                                                                           |
+| `base-setup-timeout-minutes` | `10`                     | Most time for the base setup.                                                                                                                                                                                                                                             |
+| `secret-env`                 | (none)                   | Names of variables withheld from capture scripts and removed from everything uploaded (secret-looking names and values carrying a credential already are). Wins over `pass-env`.                                                                                          |
+| `pass-env`                   | (none)                   | Names of variables passed to capture scripts even though they would be withheld by default (a secret-looking name, or a value carrying a credential); its credential part is still redacted from everything uploaded; the declaration reaches the base setup command too. |
+| `authored-tests`             | `true`                   | Run GitApprove's capture scripts in this job (see below). `false`: no scripts, so the evidence run is skipped.                                                                                                                                                            |
+| `fail-on-error`              | `false`                  | Fail the step when GitApprove is unreachable or refuses the upload. By default it only warns: GitApprove never fails your job.                                                                                                                                            |
 
 Outputs: `run-id`, `status`, `review-url`, `summary`.
 
-The tests get the job's environment (your `env:` and service settings) except GitHub's own
-credentials (`ACTIONS_*`, `GITHUB_TOKEN`, `GH_TOKEN`), this action's inputs (`INPUT_*`), the
-runner's command files and names the runner sets itself (`PATH`, `HOME`, `NODE_OPTIONS`, ...).
-Secret evidence variables stored in GitApprove are never sent to a workflow: map your own secrets
-into the step's `env`.
+Capture scripts get the job's environment by default, over GitApprove's plain evidence
+variables: ordinary variables need no configuration. Withheld by default, and redacted from
+everything uploaded: secret-looking names (in any case or spelling: `api_token`,
+`clientSecret`), names you list in `secret-env`, and values carrying a credential (a password
+or token in a URL or connection string, a credential assignment such as `DB_PASSWORD=...`,
+`spring.datasource.password=...`, `--password=...`, `x-api-key: ...` or `Cookie: session=...`
+in key=value, JSON (escaped included), YAML, header or command-line form, a bare
+issuer-shaped token such as `ghp_...`, `sk-...`, a JWT or `AKIA...` under any name, or an
+`Authorization: Bearer` value). Ordinary configuration names pass by the same
+classifier (`COOKIE_DOMAIN`, `SESSION_TIMEOUT`, `MFA_ENABLED`, `JWT_ISSUER`,
+`SIGNING_ALGORITHM`, `SERVICE_ACCOUNT_EMAIL`), and joined spellings are withheld
+(`SIGNINGKEY`, `SESSIONCOOKIE`, `RECOVERYCODE`, `WEBHOOK_URL`, `SESSIONID`). A dummy/short
+placeholder value (`REQUIRE_AUTH=true`, `API_KEY=test`) is not a credential: it passes by
+default and is never made a redaction needle. Toolchain and proxy/CA names (`CC`/`CXX`,
+`CARGO_*`, `PIP_*`, `MAVEN_*`, `HTTP_PROXY`, `SSL_CERT_FILE`, ...) are ordinary build
+configuration and pass by default; only code-loading and credential-file names stay
+hard-reserved. List a name in
+`pass-env` to pass it anyway, to the capture scripts and the base setup command: the script gets the value, but its
+credential part is redacted from everything uploaded (the whole value only for an opaque
+credential-named variable; a dummy/short placeholder such as `test` is not made a redaction
+needle); an ordinary variable listed in `pass-env` is not redacted. `secret-env` and
+`pass-env` names are matched in any case, and a declaration that cannot be honored (a
+reserved name, a name not in the job) is logged. Always withheld, whatever you list: GitHub's own credentials (`ACTIONS_*`,
+`GITHUB_TOKEN`, `GH_TOKEN`), this action's inputs (`INPUT_*`), the runner's command files and
+names the runner sets itself (`PATH`, `HOME`, `NODE_OPTIONS`, ...). The step logs the names
+withheld by the default matching, with the `pass-env` fix. The `base-setup` command for the base
+revision runs under the same withholding: GitHub's credentials and command files
+never reach it (in any case), `secret-env` names are left out, hard-reserved code-loading
+names (`NODE_OPTIONS`, `LD_PRELOAD`, `JAVA_OPTS`, `PYTHONBREAKPOINT`, `RUSTC_WRAPPER`,
+`DOCKER_HOST`, `KUBECONFIG`, `GIT_ASKPASS`, and `NPM_CONFIG_*` other than the basics below, in
+any case) are left out, and credential-looking names and values are left out unless named in
+`pass-env` — the declaration reaches base setup too, so a private registry or authenticated
+proxy the install needs is declared through. Runner basics an install
+needs stay (`PATH`, `HOME`, locale, toolchain names and paths, proxy/CA names, ordinary
+lower-case names like `http_proxy`, and the package cache/registry basics `PIP_INDEX_URL`,
+`PIP_EXTRA_INDEX_URL` and `NPM_CONFIG_CACHE`/`NPM_CONFIG_REGISTRY`/`NPM_CONFIG_PREFIX`); a
+registry or proxy value carrying a credential is left out by default like any other
+credential-bearing value. Secret evidence variables stored in
+GitApprove are never sent to a workflow.
 
 ## GitApprove's capture scripts run in your job
 
 **In this mode, the scripts GitApprove's agent writes for a pull request run in your workflow's job,
-on your runner, with that job's environment** (minus the names above). They are written under
+on your runner, with that job's environment (minus the withheld variables below).** They are written under
 reserved names, run, and deleted before the step ends; they are never committed.
 
 What they can reach:
@@ -75,16 +114,21 @@ What they can reach:
   the job can (the internet, services the workflow starts, your private network on a self-hosted
   runner). GitApprove's "Test network" setting applies to its sandbox only; it does not limit your
   job.
-- **The job's variables whose names do not look secret**, for example `DATABASE_URL`,
-  `REDIS_URL` or a service's host and port. Names containing TOKEN, SECRET, PASSWORD, PASSWD,
-  PRIVATE, CREDENTIAL, API_KEY, ACCESS_KEY, KEY (as a word, as in SIGNING_KEY) or AUTH, and those you list in `secret-env`, are
-  removed. While any authored test is in the checkout, every test the step runs, your own
-  included, runs without those secret-named variables: a test process loads more than the one
-  file (every `_test.go` of a Go package, a JVM or .NET build, `conftest.py`, autoloaders), so
-  an authored file could otherwise read them from inside your test's process. Your own tests
-  keep them in runs with no authored test present. A credential in a variable with an ordinary
-  name (say a password inside `DATABASE_URL`) is visible to authored tests: list such names in
-  `secret-env`.
+- **The job's variables, minus the credential-looking ones.** Ordinary job variables and
+  GitApprove's plain evidence variables reach them by default. Credential-looking names by the one classifier (joined spellings such as `SIGNINGKEY`,
+  `SESSIONCOOKIE`, `RECOVERYCODE`, `WEBHOOK_URL` and `SESSIONID` included; ordinary
+  configuration such as `COOKIE_DOMAIN`, `SESSION_TIMEOUT`, `JWT_ISSUER` and
+  `SIGNING_ALGORITHM` passes; matched in any case or spelling, so `api_token` and
+  `clientSecret` count), names you list in `secret-env`, and any value carrying a credential —
+  a password inside `DATABASE_URL`, a connection string's
+  `password=` — are withheld whatever their name, unless you explicitly list the name in
+  `pass-env` (for a test database URL, say): then the value is passed to the capture scripts (and the base setup command)
+  but its credential part is still redacted from everything uploaded. `secret-env` wins over
+  `pass-env`. While any
+  authored test is in the checkout, every test the step runs runs without the withheld
+  variables: a test process loads more than the one file (every `_test.go` of a Go package, a
+  JVM or .NET build, `conftest.py`, autoloaders), so an authored file could otherwise read
+  them from inside your test's process.
 
 They are checked by the same rules as in GitApprove's sandbox (reserved `gitapprove-evidence`
 file names, no child processes, no hosts but loopback, a safety screen), but in your CI **those
@@ -96,7 +140,7 @@ Turn authored tests off where that is not acceptable.
 To keep GitApprove-written code out of a workflow, set:
 
 ```yaml
-- uses: GitApprove/evidence@v1
+- uses: GitApprove/evidence@v2
   with:
     authored-tests: false
 ```
@@ -137,9 +181,14 @@ bounds them, and uses them only as evidence for the reviewer.
 
 ## Versions
 
-`@v1` follows the newest 1.x release; pin `@v1.0.0` (or a commit SHA) for a fixed version. A
-breaking change (inputs, outputs or the upload protocol) is a new major version and leaves `@v1`
-where it is. What each version changed: [CHANGELOG.md](CHANGELOG.md), also its GitHub release.
+`@v2` follows the newest 2.x release; pin `@v2.0.0` (or a commit SHA) for a fixed version.
+If a 1.x release was published, `@v1` follows the newest 1.x release; a previous major line
+may still receive backport patches and minors, and its major tag follows them. A breaking change
+(inputs, outputs, the environment capture scripts receive, or the upload protocol) is a new
+major version, declared with "Breaking:" in its changelog section, and leaves the previous
+major's tag where it is; a default or runtime change within the same runtime kind is a minor
+version unless it breaks that contract. What each version changed: [CHANGELOG.md](CHANGELOG.md); the
+section for a version the deploy publishes becomes its GitHub release notes.
 
 This repository is published from `actions/evidence` in GitApprove's own (private) repository; `dist/` is the bundled build of it.
 

@@ -10,6 +10,13 @@
 // do not use sockets and are not seen. Nothing here may break the program: any
 // failure leaves it unchanged.
 //
+// Declared host stubs (lib/evidence/authoring/stubs.ts): EVIDENCE_STUB_HOSTS names
+// outbound hosts the capture script fakes on loopback. A plain-http call to one of
+// those hosts also goes through the recording proxy, which forwards it to the fake.
+// An https call to a declared host is left alone: it cannot be downgraded to the
+// fake's plain HTTP through a proxy, so it fails without network and the agent is
+// told to point the app at the fake through its setting.
+//
 // Diagnosis: with EVIDENCE_DOTNET_HOOK_DEBUG=1 each process appends to
 // $EVIDENCE_ARTIFACT_DIR/raw/dotnet-hook-<pid>.log: Initialize (process, proxy port,
 // previous proxy type) and every GetProxy / IsBypassed decision.
@@ -17,9 +24,11 @@
 // The type must be named StartupHook, without a namespace, with a static
 // Initialize(): the documented startup hook contract.
 using System;
+using System.Collections.Generic;
 using System.Net;
 using System.IO;
 using System.Net.Http;
+using System.Text.RegularExpressions;
 
 internal class StartupHook
 {
@@ -121,13 +130,36 @@ internal sealed class LoopbackRecordingProxy : IWebProxy
         return bypassed;
     }
 
+    // The declared hosts in EVIDENCE_STUB_HOSTS (a JSON object), read without a JSON parser.
+    private static readonly HashSet<string> StubHosts = ReadStubHosts();
+
+    private static HashSet<string> ReadStubHosts()
+    {
+        var hosts = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            string raw = Environment.GetEnvironmentVariable("EVIDENCE_STUB_HOSTS");
+            if (string.IsNullOrEmpty(raw)) return hosts;
+            foreach (Match m in Regex.Matches(raw, "\"([a-z0-9.-]{1,253})\"\\s*:\\s*\\d{4,5}",
+                         RegexOptions.IgnoreCase))
+            {
+                string host = m.Groups[1].Value.TrimEnd('.');
+                if (!IsLoopback(host)) hosts.Add(host);
+            }
+        }
+        catch
+        {
+        }
+        return hosts;
+    }
+
     private static bool IsRecorded(Uri uri)
     {
         try
         {
             if (uri == null || !uri.IsAbsoluteUri) return false;
             if (!string.Equals(uri.Scheme, "http", StringComparison.OrdinalIgnoreCase)) return false;
-            return IsLoopback(uri.Host);
+            return IsLoopback(uri.Host) || StubHosts.Contains(uri.Host.TrimEnd('.'));
         }
         catch
         {

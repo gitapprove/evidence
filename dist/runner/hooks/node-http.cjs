@@ -72,13 +72,43 @@ function fnv(text) {
   return h.toString(16).padStart(8, "0");
 }
 
+// An error's message can carry the whole URL it failed on (userinfo, query, fragment:
+// a token in any of them). Records keep the stable class/code and a sanitized message:
+// URLs lose userinfo, query and fragment, a bare query/fragment and a credential
+// assignment are dropped/redacted. Applied centrally where records are written
+// (blocked, note), so no caller can leak one.
+function sanitizeErrorText(text) {
+  let s = String(text ?? "");
+  s = s.replace(/\b([a-z][a-z0-9+.-]*:)?\/\/[^\s"'<>()[\]{}]+/gi, (m, scheme) => {
+    const trail = (m.match(/[.,;:]+$/) || [""])[0];
+    const core = trail ? m.slice(0, -trail.length) : m;
+    const rest = core.slice((scheme || "").length + 2);
+    const slash = rest.indexOf("/");
+    const authority = slash >= 0 ? rest.slice(0, slash) : rest;
+    const host = authority.slice(authority.lastIndexOf("@") + 1).split(/[?#]/)[0];
+    const pathPart = slash >= 0 ? rest.slice(slash).split(/[?#]/)[0] : "";
+    return `${scheme || ""}//${host}${pathPart}${trail}`;
+  });
+  s = s.replace(/[^\s/@:"']+:[^\s/@:"']+@/g, "");
+  s = s.replace(/\?[^\s"'<>()[\]{}]+/g, "");
+  s = s.replace(/#[^\s"'<>()[\]{}]*=[^\s"'<>()[\]{}]*/g, "");
+  s = s.replace(/\b(bearer|basic)\s+[^\s,;]+/gi, "$1 <redacted>");
+  s = s.replace(
+    /\b(access[_-]?token|api[_-]?key|auth|authorization|cookie|credential|password|passwd|private[_-]?key|secret|session|token)(\s*[:=]\s*)[^\s,;&]+/gi,
+    "$1$2<redacted>",
+  );
+  return s;
+}
 const FAILURES = PERF_RUN ? `perf-failures-${PERF_RUN}.ndjson` : "failures.ndjson";
 function note(where, err) {
   try {
     fs.mkdirSync(RAW, { recursive: true });
     fs.appendFileSync(
       path.join(RAW, FAILURES),
-      JSON.stringify({ where, reason: String((err && err.message) || err).slice(0, 400) }) + "\n",
+      JSON.stringify({
+        where,
+        reason: sanitizeErrorText((err && err.message) || err).slice(0, 400),
+      }) + "\n",
     );
   } catch {}
 }
@@ -129,7 +159,11 @@ function stubHit(host, method, target) {
         files: STUB_FILES,
         pattern: host,
         hits: 1,
-        urls: [`${method} https://${host}${String(target || "/").slice(0, 250)}`],
+        urls: [
+          `${method} https://${host}${String(target || "/")
+            .split("?")[0]
+            .slice(0, 250)}`,
+        ],
       }) + "\n",
     );
   } catch (e) {
@@ -180,7 +214,7 @@ function blocked(protocol, host, port, method, target, error) {
           .toUpperCase()
           .slice(0, 16),
         path: p,
-        error: String(error || "failed").slice(0, 200),
+        error: sanitizeErrorText(error || "failed").slice(0, 200),
         testFile: testFileNow() || undefined,
       }) + "\n",
     );
@@ -191,8 +225,10 @@ function blocked(protocol, host, port, method, target, error) {
 const errorText = (e) => {
   try {
     const c = (e && (e.code || (e.cause && e.cause.code))) || "";
-    const m = (e && e.cause && e.cause.message) || (e && e.message) || String(e);
-    return c ? `${c}${m && !String(m).includes(c) ? `: ${m}` : ""}` : String(m);
+    const cls = (e && e.cause && e.cause.name) || (e && e.name) || "";
+    const m = sanitizeErrorText((e && e.cause && e.cause.message) || (e && e.message) || String(e));
+    const head = c || (cls && cls !== "Error" ? cls : "");
+    return head ? `${head}${m && !m.includes(head) ? `: ${m}` : ""}` : m;
   } catch {
     return "failed";
   }
@@ -341,7 +377,7 @@ function write(rec, t0, t1) {
 }
 
 // A call to a declared host, sent to the script's fake on loopback instead; null for any other call.
-function redirectRequest(args) {
+function redirectRequest(args, protocol) {
   try {
     let opts;
     let cb;
@@ -374,7 +410,19 @@ function redirectRequest(args) {
       ...(opts.timeout !== undefined ? { timeout: opts.timeout } : {}),
       ...(opts.signal ? { signal: opts.signal } : {}),
     };
-    return typeof cb === "function" ? plainRequest(next, cb) : plainRequest(next);
+    const req = typeof cb === "function" ? plainRequest(next, cb) : plainRequest(next);
+    // A redirected call that fails (nothing listening on the fake's port) is a blocked
+    // connection against the original host, so the agent is told the fake did not answer
+    // instead of seeing only the app's error.
+    watchOutbound(
+      req,
+      String(protocol || "https:").replace(":", ""),
+      host,
+      opts.port || (protocol === "https:" ? 443 : 80),
+      method,
+      opts.path || "/",
+    );
+    return req;
   } catch (e) {
     note("stub-hosts", e);
     return null;
@@ -386,7 +434,7 @@ function wrapRequest(mod, protocol) {
   const orig = mod.request;
   mod.request = function patched(...args) {
     if (STUB_HOSTS.size > 0) {
-      const redirected = redirectRequest(args);
+      const redirected = redirectRequest(args, protocol);
       if (redirected) return redirected;
     }
     let t0 = 0;
@@ -523,9 +571,21 @@ if (typeof globalThis.fetch === "function") {
       stubHit(url.hostname.toLowerCase(), method, url.pathname + url.search);
       const next = `http://127.0.0.1:${stubPort}${url.pathname}${url.search}`;
       // fetch cannot carry the original Host header (it is the one header it always sets itself).
-      return typeof input === "string" || input instanceof URL
-        ? origFetch(next, init)
-        : origFetch(new Request(next, input), init);
+      const sent =
+        typeof input === "string" || input instanceof URL
+          ? origFetch(next, init)
+          : origFetch(new Request(next, input), init);
+      return sent.catch((e) => {
+        blocked(
+          url.protocol.replace(":", ""),
+          url.hostname,
+          url.port || (url.protocol === "https:" ? 443 : 80),
+          method,
+          url.pathname,
+          errorText(e),
+        );
+        throw e;
+      });
     }
     if (!isLoopback(url.hostname)) {
       const m = String(
