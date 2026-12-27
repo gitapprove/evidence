@@ -727,7 +727,7 @@ function emitInCtx(ctx, obj) {
 }
 
 // postgres.js 3 runs one query of its own on a connection's first use (the array
-// type catalog, unless fetch_types is false): not the application's. Recognised
+// type catalog, unless fetch_types is false): not the application's. Recognized
 // by comparing the text with the library's fixed statement; the text is never
 // kept or recorded.
 function isPgTypesFetch(q) {

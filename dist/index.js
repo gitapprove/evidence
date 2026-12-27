@@ -53,7 +53,6 @@ var RUN_LOG_SOURCES = [
 var runLogFileName = (source) => `agent-log-${source}.txt`;
 var RUN_LOG_FILE_RE = new RegExp(`^agent-log-(?:${RUN_LOG_SOURCES.join("|")})\\.txt$`);
 var RUN_LOG_MAX_BYTES = 512 * 1024 * 1024;
-var RAW_LOG_MAX_BYTES = 512 * 1024 * 1024;
 var RUN_LOGS_KEEP_MAX_BYTES = 2 * 1024 * 1024 * 1024;
 var BLOCKED_MAX = 200;
 
@@ -20077,10 +20076,10 @@ var STUB_RESERVED = /* @__PURE__ */ new Set([
   "_JAVA_OPTIONS",
   "JDK_JAVA_OPTIONS",
   "CLASSPATH",
-  "GRADLE_OPTS",
-  "GRADLE_USER_HOME",
-  "MAVEN_OPTS",
-  "MAVEN_ARGS",
+  "M2_HOME",
+  "ANT_ARGS",
+  "ANT_HOME",
+  "ANT_OPTS",
   "RUBYOPT",
   "RUBYLIB",
   "RUBYSHELL",
@@ -20102,17 +20101,40 @@ var STUB_RESERVED = /* @__PURE__ */ new Set([
   "HOSTALIASES",
   "RESOLV_HOST_CONF",
   "MALLOC_CHECK_",
-  "OPENSSL_CONF",
-  "OPENSSL_ENGINES",
   "SSLKEYLOGFILE",
   "JAVA_OPTS",
   "PYTHONBREAKPOINT",
-  "RUSTC_WRAPPER",
-  "RUSTC_WORKSPACE_WRAPPER",
+  // build tools: a compiler or wrapper to run, or flags that name a file, plugin or command to load
+  "MAKEFLAGS",
+  "GNUMAKEFLAGS",
+  "MFLAGS",
   "CC",
   "CXX",
-  "PIP_INDEX_URL",
-  "PIP_EXTRA_INDEX_URL",
+  "CFLAGS",
+  "CPPFLAGS",
+  "CXXFLAGS",
+  "LDFLAGS",
+  "CGO_CFLAGS",
+  "CGO_LDFLAGS",
+  "CMAKE_TOOLCHAIN_FILE",
+  "CMAKE_GENERATOR",
+  "CARGO",
+  "RUSTC",
+  "RUSTC_WRAPPER",
+  "RUSTC_WORKSPACE_WRAPPER",
+  "RUSTDOC",
+  "RUSTFLAGS",
+  "RUSTDOCFLAGS",
+  // where a toolchain or package manager loads its programs, plugins or configuration from
+  "POETRY_HOME",
+  "CONDA_PREFIX",
+  "MAMBA_ROOT_PREFIX",
+  "COREPACK_HOME",
+  "PNPM_HOME",
+  "DENO_DIR",
+  "ANSIBLE_CONFIG",
+  "TF_CLI_CONFIG_FILE",
+  "SSH_ASKPASS",
   "DOCKER_HOST",
   "KUBECONFIG",
   "HTTP_PROXY",
@@ -20143,14 +20165,27 @@ var STUB_RESERVED_PREFIXES = [
   "NUGET_",
   "MSBUILD",
   "NPM_CONFIG_",
-  "BASH_FUNC_"
+  "BASH_FUNC_",
+  "PIP_",
+  "UV_",
+  "RUSTUP_",
+  "CATALINA_",
+  "MAVEN_",
+  "GRADLE_",
+  "SBT_",
+  "BAZEL_",
+  "CONAN_",
+  "VCPKG_",
+  "BUN_CONFIG_",
+  "OPENSSL_"
 ];
+var CARGO_OWN = /^CARGO_(?:HOME|INCREMENTAL|ENCODED_[A-Z_]+|MANIFEST_[A-Z_]+|(?:ALIAS|BUILD|CACHE|CREDENTIAL|FUTURE|HTTP|INSTALL|NET|PATCH|PROFILE|REGISTRIES|REGISTRY|RESOLVER|SOURCE|TARGET|TERM|UNSTABLE)_[A-Z0-9_]+)$/;
 var GIT_OWN = /^GIT_(?:DIR|WORK_TREE|INDEX_FILE|OBJECT_DIRECTORY|ALTERNATE_OBJECT_DIRECTORIES|EXEC_PATH|SSH|SSH_COMMAND|SSH_VARIANT|ASKPASS|PROXY_COMMAND|PROXY_SSL_[A-Z_]+|TEMPLATE_DIR|TERMINAL_PROMPT|PAGER|EDITOR|SEQUENCE_EDITOR|EXTERNAL_DIFF|NAMESPACE|CEILING_DIRECTORIES|DISCOVERY_ACROSS_FILESYSTEM|ALLOW_PROTOCOL|PROTOCOL[A-Z_]*|CONFIG[A-Z_]*|TRACE[A-Z_0-9]*|HTTP_[A-Z_]+|CURL_[A-Z_]+|SSL_[A-Z_]+|AUTHOR_[A-Z_]+|COMMITTER_[A-Z_]+|COMMON_DIR|DEFAULT_HASH|REFLOG_ACTION|OPTIONAL_LOCKS|REDIRECT_[A-Z_]+|NO_REPLACE_OBJECTS|REPLACE_REF_BASE|[A-Z]*PATHSPECS|QUARANTINE_PATH|FLUSH|MERGE_[A-Z_]+|DIFF_[A-Z_]+|SHALLOW_FILE|GRAFT_FILE|ATTR_[A-Z_]+|ADVICE|EXTERNAL_[A-Z_]+|LFS_[A-Z_]+|AUTO_GC|NO_LAZY_FETCH)$/;
 var GO_TOOLCHAIN = /^GO[A-Z0-9]+$/;
 function stubEnvNameProblem(name) {
   if (typeof name !== "string" || !ENV_NAME.test(name))
     return `${String(name).slice(0, 60)} is not a variable name (upper-case letters, digits and underscores)`;
-  if (STUB_RESERVED.has(name) || GO_TOOLCHAIN.test(name) || GIT_OWN.test(name) || STUB_RESERVED_PREFIXES.some((p) => name.startsWith(p)))
+  if (STUB_RESERVED.has(name) || GO_TOOLCHAIN.test(name) || GIT_OWN.test(name) || CARGO_OWN.test(name) || STUB_RESERVED_PREFIXES.some((p) => name.startsWith(p)))
     return `${name} is reserved: the evidence runner sets it, it changes how a process starts, or it routes traffic`;
   return null;
 }
@@ -22454,7 +22489,6 @@ var import_promises3 = require("node:fs/promises");
 var import_node_stream = require("node:stream");
 
 // lib/evidence/webm.ts
-var WEBM_HEADER_READ_BYTES = 64 * 1024;
 var WEBM_MAX_DURATION_MS = 30 * 6e4;
 
 // lib/evidence/webm-validate.ts
@@ -22605,7 +22639,7 @@ var VIDEO_CHILDREN = /* @__PURE__ */ new Set([
   21683,
   // AspectRatioType
   21936,
-  // Colour
+  // Color
   30320,
   // Projection
   ID.Void,
@@ -31878,8 +31912,9 @@ async function runTests(ctx, index, req, signal) {
     });
     return r;
   };
-  const deadline = Date.now() + req.timeoutMs;
-  const left = () => deadline - Date.now();
+  const now = ctx.now ?? Date.now;
+  const deadline = now() + req.timeoutMs;
+  const left = () => deadline - now();
   const stateDir = (0, import_node_path18.join)(ctx.homeDir, ".gitapprove-state");
   const stateHook = (0, import_node_path18.join)(ctx.hooksDir, "state-snapshot.cjs");
   const restricted = new Set(req.withoutSecretEnv ?? []);
@@ -32318,9 +32353,10 @@ async function runTests(ctx, index, req, signal) {
       await note(ctx, "playwright", "Playwright is not available");
     } else {
       const started = Date.now();
+      const from = now();
       const r = await runPlaywright(0);
       if (r) {
-        phase1Ms.set("playwright", Date.now() - started);
+        phase1Ms.set("playwright", now() - from);
         if (!ctx.startupReported) {
           const first = Number(
             await (0, import_promises15.readFile)((0, import_node_path18.join)(raw, "pw-first-test.txt"), "utf8").catch(() => "")
@@ -32342,9 +32378,9 @@ async function runTests(ctx, index, req, signal) {
       continue;
     }
     await resetState();
-    const started = Date.now();
+    const from = now();
     const r = await runNode(w, summary.ran.length, 0);
-    phase1Ms.set(`node:${w.file}`, Date.now() - started);
+    phase1Ms.set(`node:${w.file}`, now() - from);
     if (r.timedOut) summary.timedOut = true;
     summary.ran.push(w);
   }
@@ -32355,9 +32391,9 @@ async function runTests(ctx, index, req, signal) {
       continue;
     }
     await resetState();
-    const started = Date.now();
+    const from = now();
     const r = await runPytest(w, summary.ran.length, 0);
-    phase1Ms.set(`py:${w.file}`, Date.now() - started);
+    phase1Ms.set(`py:${w.file}`, now() - from);
     if (r.timedOut) summary.timedOut = true;
     summary.ran.push(w);
   }
@@ -32388,9 +32424,9 @@ async function runTests(ctx, index, req, signal) {
       }
       const n = summary.ran.length;
       await resetState();
-      const started = Date.now();
+      const from = now();
       const r = await fw.run(cli, w, n, 0);
-      phase1Ms.set(`${name}:${w.file}`, Date.now() - started);
+      phase1Ms.set(`${name}:${w.file}`, now() - from);
       if (r.timedOut) summary.timedOut = true;
       summary.ran.push(w);
       const result = (0, import_node_path18.join)(raw, name === "vitest" ? `junit-vitest-${n}.xml` : `jest-${n}.json`);
@@ -32438,9 +32474,9 @@ async function runTests(ctx, index, req, signal) {
       }
       const n = summary.ran.length;
       await resetState();
-      const started = Date.now();
+      const from = now();
       const r = await lf.lr.runFile(langCtx, w.file, n, 0);
-      phase1Ms.set(`${lf.lr.tag}:${w.file}`, Date.now() - started);
+      phase1Ms.set(`${lf.lr.tag}:${w.file}`, now() - from);
       if (r.timedOut) summary.timedOut = true;
       summary.ran.push(w);
     }
@@ -33019,7 +33055,7 @@ async function removeWorktree(repoTop, dir) {
 }
 
 // actions/evidence/src/main.ts
-var ACTION_VERSION = "2.0.0";
+var ACTION_VERSION = "2.0.1";
 var PRODUCTION_URL = "https://gitapprove.com";
 function hooksDir() {
   if (process.env.GITAPPROVE_EVIDENCE_HOOKS_DIR) return process.env.GITAPPROVE_EVIDENCE_HOOKS_DIR;

@@ -11,7 +11,7 @@ import { join } from "node:path";
 
 const DIR = process.env.EVIDENCE_ARTIFACT_DIR;
 const RAW = DIR ? join(DIR, "raw") : null;
-// lib/evidence/agent-logs.ts RAW_LOG_MAX_BYTES, mirrored (the reporter imports nothing of
+// The same bound as playwright-shim.ts RAW_LOG_MAX_BYTES (the reporter imports nothing of
 // GitApprove's): a real-resource bound on the instance's disk. Past it the rest is not written, and
 // a last line says so.
 const MAX_BYTES = 512 * 1024 * 1024;

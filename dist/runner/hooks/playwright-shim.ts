@@ -181,9 +181,9 @@ const describePattern = (p: unknown): string =>
 
 // ---- what the page logged and what it could not reach (phase 1 only)
 /**
- * Bytes of one process's browser events on the instance's disk (lib/evidence/agent-logs.ts
- * RAW_LOG_MAX_BYTES, mirrored: the shim imports nothing of GitApprove's). Every event is recorded
- * until then; past it one "capped" record says the rest was not.
+ * Bytes of one process's browser events on the instance's disk (log-reporter.mjs keeps the app
+ * server's output to the same). Every event is recorded until then; past it one "capped" record
+ * says the rest was not.
  */
 const RAW_LOG_MAX_BYTES = 512 * 1024 * 1024;
 let browserBytes = 0;

@@ -181,7 +181,7 @@ bounds them, and uses them only as evidence for the reviewer.
 
 ## Versions
 
-`@v2` follows the newest 2.x release; pin `@v2.0.0` (or a commit SHA) for a fixed version.
+`@v2` follows the newest 2.x release; pin `@v2.0.1` (or a commit SHA) for a fixed version.
 If a 1.x release was published, `@v1` follows the newest 1.x release; a previous major line
 may still receive backport patches and minors, and its major tag follows them. A breaking change
 (inputs, outputs, the environment capture scripts receive, or the upload protocol) is a new

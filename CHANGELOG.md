@@ -8,6 +8,13 @@ declared with "Breaking:" in its section, and leaves the previous major's tag wh
 Sections below 2.0.0 record pre-2.0 behavior; they are not retroactively edited, and the
 2.0.0 section below is self-contained.
 
+## 2.0.1
+
+The environment stubs of an evidence run can no longer set variables that choose a compiler,
+a build tool's flags or where a package manager loads its programs and configuration from (for
+example `CFLAGS`, `MAKEFLAGS`, `RUSTFLAGS`, `PNPM_HOME`, `PIP_*`, `MAVEN_*` and `GRADLE_*`). Your
+job's own environment is passed as before.
+
 ## 2.0.0
 
 Runs GitApprove's capture scripts for a pull request in your own GitHub Actions job, after
