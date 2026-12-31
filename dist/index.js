@@ -20098,6 +20098,9 @@ var STUB_RESERVED = /* @__PURE__ */ new Set([
   "CDPATH",
   "GLOBIGNORE",
   "GCONV_PATH",
+  // glibc honored this in setuid programs until December 2026, turning a translated
+  // error message into a format string and root (glibchit); never pass it through
+  "OUTPUT_CHARSET",
   "HOSTALIASES",
   "RESOLV_HOST_CONF",
   "MALLOC_CHECK_",
@@ -20869,6 +20872,9 @@ var RESERVED_EXACT = /* @__PURE__ */ new Set([
   "CDPATH",
   "GLOBIGNORE",
   "GCONV_PATH",
+  // glibc honored this in setuid programs until December 2026, turning a translated
+  // error message into a format string and root (glibchit); never pass it through
+  "OUTPUT_CHARSET",
   "HOSTALIASES",
   "RESOLV_HOST_CONF",
   "MALLOC_CHECK_",
@@ -33055,7 +33061,7 @@ async function removeWorktree(repoTop, dir) {
 }
 
 // actions/evidence/src/main.ts
-var ACTION_VERSION = "2.0.1";
+var ACTION_VERSION = "2.0.2";
 var PRODUCTION_URL = "https://gitapprove.com";
 function hooksDir() {
   if (process.env.GITAPPROVE_EVIDENCE_HOOKS_DIR) return process.env.GITAPPROVE_EVIDENCE_HOOKS_DIR;

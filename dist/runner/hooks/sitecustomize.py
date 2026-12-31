@@ -25,6 +25,7 @@ import io
 import json
 import os
 import re
+import sys
 import threading
 import time
 
@@ -81,7 +82,26 @@ def _note(where, err):
         pass
 
 
-_COUNT_RE = re.compile(r"^[0-9]{1,9}\Z")
+def _run_shadowed():
+    """Python imports one sitecustomize, and ours comes first: run the one it hides
+    (Homebrew's adds its site-packages, others start coverage or error reporting)."""
+    try:
+        from importlib.machinery import PathFinder
+        from importlib.util import module_from_spec
+
+        here = os.path.dirname(os.path.realpath(__file__))
+        rest = [p for p in sys.path if os.path.realpath(p or ".") != here]
+        spec = PathFinder.find_spec("sitecustomize", rest)
+        if spec and spec.loader:
+            spec.loader.exec_module(module_from_spec(spec))
+    except Exception as e:
+        _note("shadowed-sitecustomize", e)
+
+
+_run_shadowed()
+
+
+_COUNT_RE =re.compile(r"^[0-9]{1,9}\Z")
 _TIME_RE = re.compile(r"^[0-9]{1,9}(\.[0-9]{1,3})?\Z")
 
 
@@ -367,6 +387,26 @@ def _denied(status, headers):
 _in_client = threading.local()
 # The most of a standard-library response the hook reads ahead to record it (and serves again).
 _BUFFER_MAX = 8 * 1024 * 1024
+
+def _run_shadowed():
+    """Python loads one sitecustomize, and this one hides the interpreter's own, which can
+    add the directory its packages are in (Homebrew's does): run it as Python would have."""
+    here = os.path.realpath(os.path.dirname(os.path.abspath(__file__)))
+    for entry in list(sys.path):
+        path = os.path.join(entry, "sitecustomize.py")
+        if os.path.realpath(entry) == here or not os.path.isfile(path):
+            continue
+        with open(path, "rb") as f:
+            code = compile(f.read(), path, "exec")
+        exec(code, {"__name__": "sitecustomize", "__file__": path, "__builtins__": __builtins__})
+        return
+
+
+try:
+    _run_shadowed()
+except Exception as e:
+    if _DIR:
+        _note("sitecustomize", e)
 
 if _DIR:
     try:

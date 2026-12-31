@@ -1,7 +1,7 @@
 # Changelog
 
 The section for a version the deploy publishes becomes that version's GitHub release notes
-in `GitApprove/evidence`. `@v2` follows the newest 2.x release. If a 1.x release was
+in `GitApprove/evidence`; a release with no section here changed nothing you need to act on. `@v2` follows the newest 2.x release. If a 1.x release was
 published, `@v1` stays on the newest 1.x release; a previous major line may still receive
 backport patches (a patch above that line's newest release), and `@v1` follows it. A breaking change is a new major version,
 declared with "Breaking:" in its section, and leaves the previous major's tag where it is.
