@@ -33,7 +33,7 @@ function fnv(text) {
 
 /** The loopback port a host's fake listens on (lib/evidence/agent-logs.ts, fakeHostPort). */
 function fakeHostPort(host) {
-  return 41000 + (fnv(String(host).trim().toLowerCase()) % 8000);
+  return 20000 + (fnv(String(host).trim().toLowerCase()) % 6000);
 }
 
 const REPLY = Symbol.for("gitapprove.evidence.reply");

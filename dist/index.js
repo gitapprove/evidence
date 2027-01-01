@@ -32201,7 +32201,8 @@ async function runTests(ctx, index, req, signal) {
         const b = text2.lastIndexOf("]");
         try {
           if (r.code !== 0 || a < 0 || b < a) return null;
-          const files = JSON.parse(text2.slice(a, b + 1)).map((x) => typeof x.file === "string" ? (0, import_node_path18.relative)(ctx.repoDir, x.file) : "").filter(Boolean);
+          const root = await (0, import_promises15.realpath)(ctx.repoDir);
+          const files = JSON.parse(text2.slice(a, b + 1)).map((x) => typeof x.file === "string" ? x.file : "").filter(Boolean).map((f) => (0, import_node_path18.relative)(f.startsWith(root + import_node_path18.sep) ? root : ctx.repoDir, f));
           const wantedAbs = (0, import_node_path18.resolve)(ctx.repoDir, w.file);
           if (!files.some((f) => (0, import_node_path18.resolve)(ctx.repoDir, f) === wantedAbs)) return null;
           return files.filter((f) => (0, import_node_path18.resolve)(ctx.repoDir, f) !== wantedAbs).slice(0, 200);
@@ -33061,7 +33062,7 @@ async function removeWorktree(repoTop, dir) {
 }
 
 // actions/evidence/src/main.ts
-var ACTION_VERSION = "2.0.2";
+var ACTION_VERSION = "2.0.3";
 var PRODUCTION_URL = "https://gitapprove.com";
 function hooksDir() {
   if (process.env.GITAPPROVE_EVIDENCE_HOOKS_DIR) return process.env.GITAPPROVE_EVIDENCE_HOOKS_DIR;

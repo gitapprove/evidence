@@ -20,7 +20,7 @@
 # (Organization → Evidence). Never use this action in a pull_request_target workflow:
 # it refuses to run there.
 name: GitApprove evidence
-description: Run GitApprove's capture scripts for the pull request in this job (your own tests are read as reference, never run) and send screenshots, request/response captures and timings to the GitApprove review.
+description: Capture a pull request's screenshots, responses and timings in your job and send them to its GitApprove review.
 author: GitApprove
 branding:
   icon: check-square

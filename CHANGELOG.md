@@ -8,6 +8,20 @@ declared with "Breaking:" in its section, and leaves the previous major's tag wh
 Sections below 2.0.0 record pre-2.0 behavior; they are not retroactively edited, and the
 2.0.0 section below is self-contained.
 
+## 2.0.3
+
+A shorter description, so that the action can be listed on the GitHub Marketplace. Nothing else
+changed.
+
+## 2.0.2
+
+Python: a `sitecustomize.py` of your own, or the one Homebrew's Python has, runs again during an
+evidence run. The action's own copy hid it, and on Homebrew's Python that made every package
+installed with `pip` impossible to import.
+
+Vitest 5: when the repository's folder is reached through a symbolic link, a run is again limited to
+its own test file. Files whose names contain that file's name ran with it.
+
 ## 2.0.1
 
 The environment stubs of an evidence run can no longer set variables that choose a compiler,
